@@ -41,6 +41,8 @@ cargo run --release
 
 [docs/development.md](docs/development.md) covers building, testing and releasing.
 
+[Code signing policy](docs/code-signing.md)
+
 ## Credits
 
 Inspired by [xingkongliang/skills-manager](https://github.com/xingkongliang/skills-manager).

@@ -18,6 +18,8 @@ jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      sign-windows: ${{ steps.signpath.outputs.sign }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +32,33 @@ jobs:
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $version"
             exit 1
+          fi
+      # Only a pushed tag is signed. Without any of these settings nothing is.
+      - name: Decide whether to sign for Windows
+        id: signpath
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          names=(SIGNPATH_API_TOKEN SIGNPATH_ORGANIZATION_ID SIGNPATH_PROJECT_SLUG SIGNPATH_SIGNING_POLICY_SLUG)
+          missing=()
+          for name in "${names[@]}"; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ ${#missing[@]} = ${#names[@]} ]; then
+            exit 0
+          elif [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::notice::This is a dry run, so the Windows packages are not signed"
+          elif [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "::error::Only a pushed tag is signed. Re-run the workflow run of the tag instead"
+            exit 1
+          elif [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Signing for Windows is only partly set up. Missing: ${missing[*]}"
+            exit 1
+          else
+            echo "sign=true" >>"$GITHUB_OUTPUT"
           fi
 
   package:
@@ -45,8 +74,11 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     name: package (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    # Apple's notary service can leave a submission waiting for hours.
-    timeout-minutes: 60
+    # Apple's notary service can leave a submission waiting for hours. A person approves each of
+    # the two SignPath requests, so signing for Windows gets the longest a job can have.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && needs.version.outputs.sign-windows == 'true' && 360 || 60 }}
+    env:
+      SIGN_WINDOWS: ${{ matrix.os == 'windows-latest' && needs.version.outputs.sign-windows == 'true' }}
     defaults:
       run:
         shell: bash
@@ -68,8 +100,64 @@ jobs:
           fi
 
       - name: Package
-        if: runner.os != 'macOS'
+        if: runner.os != 'macOS' && env.SIGN_WINDOWS != 'true'
         run: cargo xtask package --target ${{ matrix.target }}
+
+      - name: Build the Windows programs
+        if: env.SIGN_WINDOWS == 'true'
+        run: |
+          cargo xtask package --stage build --target ${{ matrix.target }}
+          echo "VERSION=${GITHUB_REF_NAME#v}" >>"$GITHUB_ENV"
+      - name: Upload the programs to sign
+        if: env.SIGN_WINDOWS == 'true'
+        id: unsigned-programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-programs
+          path: target/package-binaries/*.exe
+          if-no-files-found: error
+      - name: Sign the programs
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-programs.outputs.artifact-id }}
+          parameters: 'version: ${{ toJSON(env.VERSION) }}'
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: target/package-binaries
+      - name: Pack the signed programs
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          packaging/signpath/check-signed.ps1 target/package-binaries/agent-manager.exe, target/package-binaries/am.exe
+          cargo xtask package --stage pack --target ${{ matrix.target }}
+      - name: Upload the installer to sign
+        if: env.SIGN_WINDOWS == 'true'
+        id: unsigned-installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-installer
+          path: target/package/*.exe
+          if-no-files-found: error
+      - name: Sign the installer
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          parameters: 'version: ${{ toJSON(env.VERSION) }}'
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: target/package
+      - name: Check the signed installer
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: packaging/signpath/check-signed.ps1 "target/package/agent-manager-$env:VERSION-windows-x86_64.exe"
 
       # Without these secrets the app is signed ad hoc and not notarized.
       - name: Package and sign
@@ -119,8 +207,14 @@ jobs:
           Start-Process -Wait $setup -ArgumentList '/S', "/D=$env:RUNNER_TEMP\app"
           & "$env:RUNNER_TEMP\app\am.exe" --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $details = (Get-Item "$env:RUNNER_TEMP\app\agent-manager.exe").VersionInfo
-          if ($details.ProductName -ne 'Agent Manager') { throw "No version details: $details" }
+          # SignPath refuses to sign a file with other details.
+          $version = $setup.Name -replace '^agent-manager-(.+)-windows-x86_64\.exe$', '$1'
+          foreach ($file in $setup, "$env:RUNNER_TEMP\app\agent-manager.exe", "$env:RUNNER_TEMP\app\am.exe") {
+            $details = (Get-Item $file).VersionInfo
+            if ($details.ProductName -ne 'Agent Manager' -or
+                $details.ProductVersion -ne $version -or
+                $details.FileVersion -ne $version) { throw "Wrong version details: $details" }
+          }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -153,6 +247,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          # Leaves out what was uploaded only to be signed.
+          pattern: '{agent-manager-*,SHA256SUMS}'
           path: release
           merge-multiple: true
       - run: sha256sum --check SHA256SUMS
