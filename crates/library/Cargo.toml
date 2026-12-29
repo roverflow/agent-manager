@@ -1,0 +1,20 @@
+[package]
+name = "am-library"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The skills library: what the user owns, with tags, notes and presets"
+
+[dependencies]
+am-storage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

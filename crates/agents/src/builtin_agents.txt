@@ -1,0 +1,59 @@
+cursor	Grok Build	coding	.cursor/skills	.cursor/skills	.cursor	-	false	none:in_settings	AGENTS.md;.cursor/rules/;.cursorrules
+claude_code	Claude Code	coding	.claude/skills	.claude/skills	.claude	-	false	file:.claude|CLAUDE.md|CLAUDE_CONFIG_DIR|-|-|-	CLAUDE.md,.claude/CLAUDE.md,CLAUDE.local.md|AGENTS.md;.claude/rules/
+omp_agent	OMP Agent	coding	.omp/agent/skills	.omp/skills	.omp/agent	-	false	file:.omp/agent|AGENTS.md|-|-|-|-	AGENTS.md;.omp/AGENTS.md
+codex	Codex	coding	.codex/skills	.codex/skills	.codex	.agents/skills	false	file:.codex|AGENTS.md|CODEX_HOME|-|AGENTS.override.md|-	AGENTS.override.md|AGENTS.md
+grok	Grok Build CLI	coding	.grok/skills	.grok/skills	.grok	-	false	file:.grok|AGENTS.md|-|-|-|-	AGENTS.md,CLAUDE.md,CLAUDE.local.md;.grok/rules/
+opencode	OpenCode	coding	.config/opencode/skills	.opencode/skills	.config/opencode	.agents/skills	false	file:.config/opencode|AGENTS.md|-|-|-|-	AGENTS.md|CLAUDE.md
+antigravity	Antigravity	coding	.gemini/config/skills	.agents/skills	.gemini/antigravity,.gemini/antigravity-cli	-	false	file:.gemini/config|AGENTS.md|-|-|-|.gemini/GEMINI.md	AGENTS.md,GEMINI.md;.agents/rules/
+amp	Amp	coding	.config/agents/skills	.config/agents/skills	.config/agents	-	false	file:.config/amp|AGENTS.md|-|-|-|-	AGENTS.md|AGENT.md|CLAUDE.md
+kilo_code	Kilo Code	coding	.kilocode/skills	.kilocode/skills	.kilocode	-	false	file:.config/kilo|AGENTS.md|-|-|-|-	AGENTS.md|CLAUDE.md;.kilocode/rules/
+roo_code	Roo Code	coding	.roo/skills	.roo/skills	.roo	-	false	file:.roo|rules/agent-manager.md|-|-|-|-	AGENTS.md;.roo/rules/|.roorules
+goose	Goose	coding	.config/goose/skills	.config/goose/skills	.config/goose	-	false	file:.config/goose|.goosehints|-|-|-|-	AGENTS.md,.goosehints
+gemini_cli	Gemini CLI	coding	.gemini/skills	.gemini/skills	.gemini	-	false	file:.gemini|GEMINI.md|-|-|-|-	GEMINI.md
+github_copilot	GitHub Copilot	coding	.copilot/skills	.copilot/skills	.copilot	.agents/skills	false	file:.copilot|copilot-instructions.md|COPILOT_HOME|-|-|-	.github/copilot-instructions.md,AGENTS.md,CLAUDE.md,GEMINI.md,.github/instructions/
+openclaw	OpenClaw	assistant	.openclaw/skills	.openclaw/skills	.openclaw	-	false	none:persona	-
+droid	Droid	coding	.factory/skills	.factory/skills	.factory	-	false	file:.factory|AGENTS.md|-|-|-|-	AGENTS.md
+windsurf	Windsurf	coding	.codeium/windsurf/skills	.codeium/windsurf/skills	.codeium/windsurf	-	false	file:.codeium/windsurf|memories/global_rules.md|-|6000|-|-	AGENTS.md;.windsurf/rules/;.windsurfrules
+trae	TRAE IDE	coding	.trae/skills	.trae/skills	.trae	-	false	none:in_settings	.trae/rules/
+cline	Cline	coding	.agents/skills	.agents/skills	.cline	-	false	file:.cline|rules/agent-manager.md|-|-|-|-	AGENTS.md;.clinerules/;.cline/rules/
+deepagents	Deep Agents	coding	.deepagents/agent/skills	.deepagents/agent/skills	.deepagents	-	false	file:.deepagents/agent|AGENTS.md|-|-|-|-	AGENTS.md;.deepagents/AGENTS.md
+firebender	Firebender	coding	.firebender/skills	.firebender/skills	.firebender	-	false	none:undocumented	-
+kimi	Kimi Code CLI	coding	.kimi-code/skills	.kimi-code/skills	.kimi-code	-	false	file:.kimi-code|AGENTS.md|KIMI_CODE_HOME|-|-|-	AGENTS.md;.kimi-code/AGENTS.md
+replit	Replit	coding	.config/agents/skills	.config/agents/skills	.replit	-	false	none:undocumented	-
+warp	Warp	coding	.agents/skills	.agents/skills	.warp	-	false	none:in_settings	WARP.md|AGENTS.md
+augment	Augment	coding	.augment/skills	.augment/skills	.augment	-	false	file:.augment|rules/agent-manager.md|-|-|-|-	AGENTS.md|CLAUDE.md;.augment/rules/
+bob	IBM Bob	coding	.bob/skills	.bob/skills	.bob	-	false	file:.bob|AGENTS.md|-|-|-|-	AGENTS.md;.bob/rules/
+codebuddy	CodeBuddy	coding	.codebuddy/skills	.codebuddy/skills	.codebuddy	-	false	file:.codebuddy|CODEBUDDY.md|-|-|-|-	CODEBUDDY.md;.codebuddy/rules/
+command_code	Command Code	coding	.commandcode/skills	.commandcode/skills	.commandcode	-	false	file:.commandcode|AGENTS.md|-|-|-|-	AGENTS.md,.commandcode/AGENTS.md
+continue	Continue	coding	.continue/skills	.continue/skills	.continue	-	false	file:.continue|rules/agent-manager.md|-|-|-|-	.continue/rules/
+cortex	Cortex Code	coding	.snowflake/cortex/skills	.snowflake/cortex/skills	.snowflake/cortex	-	false	file:.snowflake/cortex|AGENTS.md|-|-|-|.claude/CLAUDE.md	AGENTS.md,CLAUDE.md,CORTEX.md;.cursor/rules/;.claude/rules/
+crush	Crush	coding	.config/crush/skills	.config/crush/skills	.config/crush	-	false	file:.config/crush|CRUSH.md|-|-|-|-	AGENTS.md,CRUSH.md,CRUSH.local.md,CLAUDE.md,GEMINI.md
+iflow	iFlow CLI	coding	.iflow/skills	.iflow/skills	.iflow	-	false	file:.iflow|IFLOW.md|-|-|-|-	IFLOW.md
+junie	Junie	coding	.junie/skills	.junie/skills	.junie	-	false	file:.junie|AGENTS.md|-|-|-|-	.junie/AGENTS.md|AGENTS.md,.junie/playbook.md,.junie/rules/
+kiro	Kiro CLI	coding	.kiro/skills	.kiro/skills	.kiro	-	false	file:.kiro|steering/AGENTS.md|KIRO_HOME|-|-|-	AGENTS.md;.kiro/steering/
+kode	Kode	coding	.kode/skills	.kode/skills	.kode	-	false	none:undocumented	-
+mcpjam	MCPJam	coding	.mcpjam/skills	.mcpjam/skills	.mcpjam	-	false	none:undocumented	-
+mistral_vibe	Mistral Vibe	coding	.vibe/skills	.vibe/skills	.vibe	-	false	file:.vibe|AGENTS.md|VIBE_HOME|-|-|-	AGENTS.md
+mux	Mux	coding	.mux/skills	.mux/skills	.mux	-	false	file:.mux|AGENTS.md|-|-|-|-	AGENTS.md|AGENT.md|CLAUDE.md;AGENTS.local.md
+neovate	Neovate	coding	.neovate/skills	.neovate/skills	.neovate	-	false	file:.neovate|AGENTS.md|-|-|-|.claude/CLAUDE.md	AGENTS.md,CLAUDE.md,NEOVATE.md
+openhands	OpenHands	coding	.openhands/skills	.openhands/skills	.openhands	-	false	none:undocumented	AGENTS.md
+pi	Pi	coding	.pi/agent/skills	.pi/skills	.pi/agent	.agents/skills	false	file:.pi/agent|AGENTS.md|-|-|AGENTS.override.md|-	AGENTS.override.md|AGENTS.md|CLAUDE.md
+pochi	Pochi	coding	.pochi/skills	.pochi/skills	.pochi	-	false	file:.pochi|README.pochi.md|-|-|-|-	README.pochi.md,AGENTS.md
+qoder	Qoder	coding	.qoder/skills	.qoder/skills	.qoder	-	false	file:.qoder|AGENTS.md|-|-|-|-	AGENTS.md;AGENTS.local.md;.qoder/rules/
+qwen_code	Qwen Code	coding	.qwen/skills	.qwen/skills	.qwen	-	false	file:.qwen|QWEN.md|-|-|-|-	QWEN.md,AGENTS.md
+trae_cn	TRAE CN	coding	.trae-cn/skills	.trae/skills	.trae-cn	-	false	none:in_settings	.trae/rules/
+zencoder	Zencoder	coding	.zencoder/skills	.zencoder/skills	.zencoder	-	false	none:undocumented	-
+rovo	Rovo CLI	coding	.rovo/skills	-	.rovo	-	false	file:.rovodev|AGENTS.md|-|-|-|-	AGENTS.md;AGENTS.local.md
+zcode	ZCode	coding	.zcode/skills	.zcode/skills	.zcode	-	false	none:undocumented	-
+codeartsdoer	CodeArts Doer	coding	.codeartsdoer/skills	.codeartsdoer/skills	.codeartsdoer	-	false	none:undocumented	-
+adal	AdaL	coding	.adal/skills	.adal/skills	.adal	-	false	none:undocumented	-
+hermes	Hermes Agent	assistant	.hermes/skills	.hermes/skills	.hermes	-	true	none:persona	-
+qclaw	QClaw	assistant	.qclaw/skills	.qclaw/skills	.qclaw	-	false	none:undocumented	-
+easyclaw	EasyClaw	assistant	.easyclaw/skills	.easyclaw/skills	.easyclaw	-	false	none:undocumented	-
+autoclaw	AutoClaw	assistant	.openclaw-autoclaw/skills	.openclaw-autoclaw/skills	.openclaw-autoclaw	-	false	none:undocumented	-
+workbuddy	WorkBuddy	assistant	.workbuddy/skills	.workbuddy/skills	.workbuddy	-	false	none:undocumented	-
+workbuddy_overseas	WorkBuddy AI	assistant	.workbuddy-ai/skills	.workbuddy-ai/skills	.workbuddy-ai	-	false	none:undocumented	-
+deepseek_harness	DeepSeek Harness	coding	.dsh/skills	.dsh/skills	.dsh	.agents/skills	false	file:.dsh|AGENTS.md|DSH_HOME|-|-|-	AGENTS.md,CLAUDE.md;AGENTS.local.md,CLAUDE.local.md
+gitlab_duo	GitLab Duo	coding	.gitlab/duo/skills	.agents/skills	.gitlab/duo	.agents/skills	false	file:.gitlab/duo|AGENTS.md|GLAB_CONFIG_DIR|-|-|-	AGENTS.md
+minimax_code	MiniMax Code	coding	.minimax/skills	.minimax/skills	.minimax	.agents/skills	false	none:undocumented	-
+freebuff	Freebuff	coding	.agents/skills	.agents/skills	.config/manicode	-	false	file:|.AGENTS.md|-|-|-|-	AGENTS.md|CLAUDE.md

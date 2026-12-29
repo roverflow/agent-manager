@@ -1,0 +1,6 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+# aws-lc-sys (TLS) otherwise needs the NASM assembler installed to build on Windows.
+[env]
+AWS_LC_SYS_PREBUILT_NASM = "1"

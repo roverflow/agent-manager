@@ -1,0 +1,127 @@
+[package]
+name = "agent-manager"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+members = ["crates/*", "xtask"]
+
+# The version of every release. Tags are this with a `v` in front.
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+am-agents = { path = "crates/agents" }
+am-backup = { path = "crates/backup" }
+am-core = { path = "crates/core" }
+am-deploy = { path = "crates/deploy" }
+am-library = { path = "crates/library" }
+am-prompts = { path = "crates/prompts" }
+am-sources = { path = "crates/sources" }
+am-storage = { path = "crates/storage" }
+blake3 = "1.8"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+tempfile = "3"
+thiserror = "2"
+ureq = { version = "3", features = ["json"] }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+allow_attributes_without_reason = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+expect_used = "deny"
+let_underscore_must_use = "deny"
+print_stdout = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+
+[lints]
+workspace = true
+
+[features]
+# Used by `rune dev` for live patching.
+hot = ["rune/hot"]
+
+[dependencies]
+am-core = { workspace = true }
+# Rune is pre-release: pin a commit of its `dev` branch and bump it deliberately.
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
+[profile.release]
+strip = true
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.rune-hot.package.png]
+opt-level = 3
+
+[profile.rune-hot.package.fdeflate]
+opt-level = 3
+
+# Read by `cargo xtask package`, which adds the version, paths and signing identity.
+[package.metadata.packager]
+product-name = "Agent Manager"
+identifier = "io.github.roverflow.agent-manager"
+description = "Manage skills and prompts across coding agents"
+long-description = """
+One library of skills and one global prompt for all your coding agents.
+Includes am, the same features for scripts."""
+homepage = "https://github.com/roverflow/agent-manager"
+authors = ["roverflow <roverflow@users.noreply.github.com>"]
+publisher = "roverflow"
+category = "DeveloperTool"
+binaries = [{ path = "agent-manager", main = true }, { path = "am" }]
+icons = [
+  "packaging/icons/32x32.png",
+  "packaging/icons/64x64.png",
+  "packaging/icons/128x128.png",
+  "packaging/icons/256x256.png",
+  "packaging/icons/512x512.png",
+  "packaging/icons/icon.icns",
+  "packaging/icons/icon.ico",
+]
+resources = [
+  { src = "LICENSE", target = "LICENSE" },
+  { src = "assets/fonts/Figtree-OFL.txt", target = "Figtree-OFL.txt" },
+]
+
+# Rune opens the window system's libraries at run time, so nothing links to them.
+[package.metadata.packager.deb]
+section = "devel"
+files = { "LICENSE" = "usr/share/doc/agent-manager/copyright" }
+depends = [
+  "libc6 (>= 2.35)",
+  "libgcc-s1",
+  "git",
+  "libfontconfig1",
+  "libwayland-client0",
+  "libx11-6",
+  "libxcb1",
+  "libxkbcommon0",
+  "libxkbcommon-x11-0",
+]
+
+[package.metadata.packager.macos]
+minimum-system-version = "13.0"
+
+[package.metadata.packager.nsis]
+installer-icon = "packaging/icons/icon.ico"

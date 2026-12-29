@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Apple's icon grid: an 824px continuous-corner body on a 1024px canvas. The hairline keeps the edge visible on a dark dock. -->
+  <path fill="#0A0A0A" stroke="#3D3D3D" stroke-width="8" d="M512 104C743.7 104 815 104.6 867.2 156.8C919.4 209 920 280.3 920 512C920 743.7 919.4 815 867.2 867.2C815 919.4 743.7 920 512 920C280.3 920 209 919.4 156.8 867.2C104.6 815 104 743.7 104 512C104 280.3 104.6 209 156.8 156.8C209 104.6 280.3 104 512 104z"/>
+  <g id="mark" fill="#FFFFFF" transform="translate(188 188) scale(27)">
+    <path d="M9.75 3h4.5L22 21h-4.3L12 7.76 6.3 21H2z"/>
+    <circle cx="12" cy="18.75" r="2.25"/>
+  </g>
+</svg>

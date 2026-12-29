@@ -1,0 +1,20 @@
+[package]
+name = "am-backup"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Keeps the library in a git repository, shared between machines"
+
+[dependencies]
+am-library = { workspace = true }
+am-storage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

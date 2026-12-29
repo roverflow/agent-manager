@@ -1,0 +1,25 @@
+[package]
+name = "am-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Everything the app can do, for any user interface"
+
+[dependencies]
+am-agents = { workspace = true }
+am-backup = { workspace = true }
+am-deploy = { workspace = true }
+am-library = { workspace = true }
+am-prompts = { workspace = true }
+am-sources = { workspace = true }
+am-storage = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+am-sources = { workspace = true, features = ["testing"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

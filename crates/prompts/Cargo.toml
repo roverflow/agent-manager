@@ -1,0 +1,19 @@
+[package]
+name = "am-prompts"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "One global prompt, written to every agent"
+
+[dependencies]
+am-agents = { workspace = true }
+am-storage = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

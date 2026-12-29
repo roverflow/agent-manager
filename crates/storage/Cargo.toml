@@ -1,0 +1,19 @@
+[package]
+name = "am-storage"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Crash-safe files: folder trees, atomic writes, a trash, and shared JSON documents"
+
+[dependencies]
+blake3 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
