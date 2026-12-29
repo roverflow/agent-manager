@@ -64,7 +64,8 @@ impl Server {
     }
 
     pub(crate) fn url(&self) -> String {
-        format!("file://{}", self.dir.path().display())
+        let path = self.dir.path().display().to_string().replace('\\', "/");
+        format!("file:///{}", path.trim_start_matches('/'))
     }
 
     pub(crate) fn origin(&self, within: Within, skill: Option<&str>) -> Origin {

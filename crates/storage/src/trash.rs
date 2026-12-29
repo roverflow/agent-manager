@@ -356,6 +356,54 @@ mod tests {
         }
     }
 
+    /// [`crate::link`] makes symbolic links where it may, so this makes the junctions itself.
+    #[cfg(windows)]
+    #[test]
+    fn no_way_of_moving_or_deleting_a_junction_touches_what_it_leads_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("SKILL.md"), "text").unwrap();
+        let holder = dir.path().join("holder");
+        fs::create_dir(&holder).unwrap();
+        let path = holder.join("skill");
+        let trash = Trash::new(dir.path().join("trash"));
+        let make = || am_junction::create(&real, &path).unwrap();
+        let is_link = |path: &Path| occupant(path).unwrap() == Occupant::Link(real.clone());
+        let intact = || fs::read_to_string(real.join("SKILL.md")).unwrap() == "text";
+
+        make();
+        assert!(is_link(&path));
+        assert!(matches!(crate::link(&real, &path), Err(Error::Occupied(_))));
+        assert!(matches!(
+            crate::place(&real, &path),
+            Err(Error::Occupied(_))
+        ));
+        let entries = crate::Tree::read(&holder).unwrap().entries;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].kind, crate::EntryKind::Link(real.clone()));
+
+        let taken = trash.take(&path).unwrap();
+        trash.restore(&taken.id).unwrap();
+        assert!(is_link(&path) && intact());
+
+        let elsewhere = dir.path().join("elsewhere");
+        move_by_copy(&path, &elsewhere).unwrap();
+        assert!(is_link(&elsewhere) && intact());
+        assert_eq!(occupant(&path).unwrap(), Occupant::Absent);
+
+        remove_link(&elsewhere).unwrap();
+        assert!(intact());
+        make();
+        trash.take(&path).unwrap();
+        trash.empty().unwrap();
+        assert!(intact());
+        make();
+        trash.take(&holder).unwrap();
+        trash.empty().unwrap();
+        assert!(intact());
+    }
+
     #[test]
     fn prune_deletes_only_what_is_old() {
         let dir = tempfile::tempdir().unwrap();

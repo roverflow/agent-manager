@@ -1,0 +1,13 @@
+[package]
+name = "am-junction"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Windows directory junctions, which link folders without a special permission"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

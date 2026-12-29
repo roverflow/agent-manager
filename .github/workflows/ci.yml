@@ -37,7 +37,7 @@ jobs:
           path: target/verify/*.png
           retention-days: 7
 
-  # Compiles everything, tests included. The tests run on Linux, in `verify`.
+  # Compiles everything, tests included. The tests run here on Windows, and on Linux in `verify`.
   build:
     strategy:
       fail-fast: false
@@ -60,3 +60,5 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo build --locked --workspace --all-targets --target ${{ matrix.target }}
+      - if: runner.os == 'Windows'
+        run: cargo test --locked --workspace --target ${{ matrix.target }}

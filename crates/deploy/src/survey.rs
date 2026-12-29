@@ -1,12 +1,14 @@
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::Hash;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use am_agents::{Agent, AgentKey};
 use am_library::{MANIFEST, Manifest, SkillName};
-use am_storage::{Digest, Occupant, par_map};
+use am_storage::{Digest, Occupant, par_map, par_map_large};
 
 use crate::places::places;
 use crate::{Deployer, Error, Ledger, Place, Result, digest, io};
@@ -135,7 +137,8 @@ impl Deployer {
         let ledger = self.ledger.read()?;
         let mut unreadable = Vec::new();
         let places = places(agents, project, &mut unreadable);
-        let scans = par_map(&places, |place| {
+        let links = Links::new(&self.skills);
+        let scans = par_map_large(&places, |place| {
             if place.dir.starts_with(&self.skills) {
                 return Err(Error::Overlap(place.dir.clone()));
             }
@@ -143,7 +146,7 @@ impl Deployer {
                 place: place.clone(),
                 entries: HashMap::new(),
             };
-            folder.scan(Path::new(""), 0, &self.skills, &ledger)?;
+            folder.scan(Path::new(""), 0, &links, &ledger)?;
             Ok(folder)
         });
         let mut folders = Vec::new();
@@ -226,7 +229,7 @@ impl Folder {
         &mut self,
         relative: &Path,
         depth: usize,
-        skills: &Path,
+        links: &Links,
         ledger: &Ledger,
     ) -> Result<()> {
         let dir = self.place.dir.join(relative);
@@ -246,10 +249,9 @@ impl Folder {
                 } else {
                     dir.join(target)
                 };
-                let state = match linked_skill(&target, skills)? {
-                    Some(skill) if has_manifest(&target)? => Some(State::Linked(skill)),
-                    Some(skill) => Some(State::Broken(skill)),
+                let state = match links.state(&target)? {
                     None => foreign(&path, depth)?,
+                    state => state,
                 };
                 (Occupant::Link(target), state)
             } else if kind.is_dir() {
@@ -265,7 +267,7 @@ impl Folder {
                             Some(".git" | ".hub" | "node_modules")
                         )
                     {
-                        self.scan(&relative, depth + 1, skills, ledger)?;
+                        self.scan(&relative, depth + 1, links, ledger)?;
                     }
                     state
                 };
@@ -296,23 +298,84 @@ fn foreign(path: &Path, depth: usize) -> Result<Option<State>> {
     }))
 }
 
-pub(crate) fn linked_skill(target: &Path, skills: &Path) -> Result<Option<SkillName>> {
-    let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else {
-        return Ok(None);
-    };
-    if parent != skills {
-        match fs::canonicalize(parent) {
-            Ok(real) if real == skills => {}
-            Ok(_) => return Ok(None),
-            Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-            {
-                return Ok(None);
-            }
-            Err(error) => return Err(io(parent, error)),
+/// Where links lead, during one survey. Many agents link to the same skills in the same folder,
+/// and each look at a file is slow on Windows.
+struct Links<'a> {
+    skills: &'a Path,
+    parents: Mutex<HashMap<PathBuf, bool>>,
+    manifests: Mutex<HashMap<SkillName, bool>>,
+}
+
+impl<'a> Links<'a> {
+    fn new(skills: &'a Path) -> Self {
+        Self {
+            skills,
+            parents: Mutex::default(),
+            manifests: Mutex::default(),
         }
     }
-    Ok(name.to_str().and_then(|s| SkillName::new(s).ok()))
+
+    /// What a link to `target` is, or `None` when that is not in the library.
+    fn state(&self, target: &Path) -> Result<Option<State>> {
+        let Some(parent) = target.parent() else {
+            return Ok(None);
+        };
+        if !once(&self.parents, parent, || is_library(parent, self.skills))? {
+            return Ok(None);
+        }
+        let Some(skill) = skill_name(target) else {
+            return Ok(None);
+        };
+        let present = once(&self.manifests, &skill, || has_manifest(target))?;
+        Ok(Some(if present {
+            State::Linked(skill)
+        } else {
+            State::Broken(skill)
+        }))
+    }
+}
+
+/// The answer for `key`, asked for only the first time. A failure is not remembered.
+fn once<Q, K>(
+    known: &Mutex<HashMap<K, bool>>,
+    key: &Q,
+    ask: impl FnOnce() -> Result<bool>,
+) -> Result<bool>
+where
+    Q: ToOwned<Owned = K> + Eq + Hash + ?Sized,
+    K: Borrow<Q> + Eq + Hash,
+{
+    let known = || known.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(answer) = known().get(key) {
+        return Ok(*answer);
+    }
+    let answer = ask()?;
+    known().insert(key.to_owned(), answer);
+    Ok(answer)
+}
+
+pub(crate) fn linked_skill(target: &Path, skills: &Path) -> Result<Option<SkillName>> {
+    match target.parent() {
+        Some(parent) if is_library(parent, skills)? => Ok(skill_name(target)),
+        _ => Ok(None),
+    }
+}
+
+fn skill_name(path: &Path) -> Option<SkillName> {
+    SkillName::new(path.file_name()?.to_str()?).ok()
+}
+
+fn is_library(dir: &Path, skills: &Path) -> Result<bool> {
+    if dir == skills {
+        return Ok(true);
+    }
+    match fs::canonicalize(dir) {
+        Ok(real) => Ok(real == skills),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(false)
+        }
+        Err(error) => Err(io(dir, error)),
+    }
 }
 
 pub(crate) fn has_manifest(dir: &Path) -> Result<bool> {

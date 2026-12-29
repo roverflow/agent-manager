@@ -32,6 +32,15 @@ fn name(s: &str) -> SkillName {
     SkillName::new(s).unwrap()
 }
 
+/// Where a link leads, written the way a resolved path is.
+fn pointee(link: &Path) -> PathBuf {
+    let path = fs::read_link(link).unwrap();
+    if cfg!(windows) && !path.to_string_lossy().starts_with(r"\\?\") {
+        return format!(r"\\?\{}", path.display()).into();
+    }
+    path
+}
+
 fn write(dir: &Path, body: &str) {
     fs::create_dir_all(dir).unwrap();
     fs::write(dir.join("SKILL.md"), body).unwrap();
@@ -47,13 +56,14 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let home = tempfile::tempdir().unwrap();
-        let library = Library::open(&home.path().join("manager")).unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let library = Library::open(&root.join("manager")).unwrap();
         write(&library.skill_dir(&name("pdf")), "original");
         let deploy = Deployer::new(&library).unwrap();
         Self {
             library,
             deploy,
-            dir: home.path().join("agent"),
+            dir: root.join("agent"),
             _home: home,
         }
     }
@@ -113,7 +123,7 @@ fn one_link_for_three_agents_and_removing_it_needs_their_consent() {
         .unwrap();
     assert_eq!(report.items.len(), 1);
     assert_eq!(
-        fs::read_link(home.target()).unwrap(),
+        home.target().canonicalize().unwrap(),
         home.library.skill_dir(&name("pdf")).canonicalize().unwrap()
     );
     let survey = home.deploy.survey(&agents, None).unwrap();
@@ -143,7 +153,7 @@ fn a_dangling_foreign_link_blocks_the_whole_batch_and_can_be_restored() {
     assert_eq!(refused.conflicts()[0].reason, Reason::Foreign);
     assert!(home.deploy.apply(refused).is_err());
     assert!(!home.dir.join("more").is_symlink());
-    assert_eq!(fs::read_link(home.target()).unwrap(), missing);
+    assert_eq!(pointee(&home.target()), missing);
 
     add.replace = true;
     let report = home.deploy.apply(home.plan(&add)).unwrap();
@@ -157,7 +167,7 @@ fn a_dangling_foreign_link_blocks_the_whole_batch_and_can_be_restored() {
         .trash()
         .restore(&report.items[1].trashed.as_ref().unwrap().id)
         .unwrap();
-    assert_eq!(fs::read_link(home.target()).unwrap(), missing);
+    assert_eq!(pointee(&home.target()), missing);
 }
 
 #[test]

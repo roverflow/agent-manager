@@ -76,11 +76,14 @@ pub fn place(from: &Path, to: &Path) -> Result<Digest> {
     result
 }
 
-/// Makes a symbolic link at a free path. `to` leads to the folder `from`.
+/// Makes a link at a free path. `to` leads to the folder `from`.
+///
+/// On Windows, symbolic links need a permission many users lack. They get a junction, which
+/// is an [`Occupant::Link`] as well.
 ///
 /// # Errors
-/// [`Error::Occupied`] when something is there already. On Windows, links need a permission
-/// many users lack; copy instead when that fails.
+/// [`Error::Occupied`] when something is there already. Copy instead when the system refuses
+/// links, such as to a folder on another computer.
 pub fn link(from: &Path, to: &Path) -> Result<()> {
     let result = match symlink_dir(from, to) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -245,7 +248,34 @@ fn symlink_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(windows)]
 fn symlink_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::os::windows::fs::symlink_dir(from, to)
+    const PRIVILEGE_NOT_HELD: i32 = 1314;
+    match std::os::windows::fs::symlink_dir(from, to) {
+        Err(refused) if refused.raw_os_error() == Some(PRIVILEGE_NOT_HELD) => junction(from, to)
+            .map_err(|error| match error.kind() {
+                ErrorKind::NotFound | ErrorKind::AlreadyExists => error,
+                _ => refused,
+            }),
+        result => result,
+    }
+}
+
+/// Moves a finished junction into place, because making one takes two steps.
+#[cfg(windows)]
+fn junction(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    let draft = sibling(to).map_err(std::io::Error::other)?;
+    am_junction::create(from, &draft)?;
+    let result = if from.is_dir() && !draft.is_dir() {
+        Err(ErrorKind::Unsupported.into())
+    } else {
+        fs::rename(&draft, to)
+    };
+    if result.is_err() {
+        fs::remove_dir(&draft)?;
+    }
+    result
 }
 
 #[cfg(unix)]
@@ -256,7 +286,7 @@ pub(crate) fn symlink_any(pointee: &Path, _: &Path, to: &Path) -> std::io::Resul
 #[cfg(windows)]
 pub(crate) fn symlink_any(pointee: &Path, source: &Path, to: &Path) -> std::io::Result<()> {
     if source.is_dir() {
-        std::os::windows::fs::symlink_dir(pointee, to)
+        symlink_dir(pointee, to)
     } else {
         std::os::windows::fs::symlink_file(pointee, to)
     }

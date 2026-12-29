@@ -10,15 +10,20 @@ mod tests;
 mod transaction;
 
 use am_library::{Library, SkillName};
-use am_storage::{Timestamp, write_atomic};
+use am_storage::{Timestamp, par_map_large, write_atomic};
 use git::{Git, check_url};
 use std::fs::{self, File};
 use std::path::Path;
-use transaction::Action;
+use transaction::{Action, PENDING_QUERY, UNTRACKED_QUERY};
 
 pub use error::Error;
 use error::Result;
 
+const BRANCHES_QUERY: [&str; 3] = [
+    "for-each-ref",
+    "--format=%(refname:strip=3) %(objectname)",
+    "refs/remotes/origin/",
+];
 const CONTENT: [&str; 3] = ["skills", "library.json", "prompts.json"];
 
 /// One commit returned by this library's history.
@@ -189,29 +194,53 @@ impl<'a> Backup<'a> {
         if !self.initialized()? {
             return Ok(Status::default());
         }
-        let mut diff = vec!["diff", "--quiet", "--no-ext-diff", "--"];
-        diff.extend(CONTENT);
+        let mut unstaged = vec!["diff", "--quiet", "--no-ext-diff", "--"];
+        unstaged.extend(CONTENT);
+        let queries: [&[&str]; 7] = [
+            &UNTRACKED_QUERY,
+            &unstaged,
+            &["diff", "--cached", "--quiet", "--no-ext-diff"],
+            &PENDING_QUERY,
+            &[
+                "config",
+                "--local",
+                "--get-regexp",
+                r"^remote\.origin\.(url|lastsync)$",
+            ],
+            &["rev-parse", "-q", "--verify", "HEAD"],
+            &BRANCHES_QUERY,
+        ];
+        let mut answers = par_map_large(&queries, |args| self.git.optional(args)).into_iter();
+        let mut answer = || answers.next().unwrap_or(Ok(None));
+        let untracked = answer()?.unwrap_or_default();
         let mut status = Status {
             connection: Connection::Local,
-            uncommitted: !self.changes(false)?.is_empty()
-                || self.git.optional(&diff)?.is_none()
-                || self
-                    .git
-                    .optional(&["diff", "--cached", "--quiet", "--no-ext-diff"])?
-                    .is_none(),
-            conflicts: self.pending()?.into_keys().collect(),
+            uncommitted: !self.listed(&untracked)?.is_empty()
+                | answer()?.is_none()
+                | answer()?.is_none(),
+            conflicts: Self::parse_pending(&answer()?.unwrap_or_default())?
+                .into_keys()
+                .collect(),
             ..Status::default()
         };
-        if let Some(url) = self.remote()? {
-            status.connection = Connection::Connected(url);
-            let remote = self.revision(&format!("refs/remotes/origin/{}", self.branch()?))?;
+        let config = answer()?.unwrap_or_default();
+        let setting = |key: &str| {
+            let value = |line| str::strip_prefix(line, key)?.strip_prefix(' ');
+            config.lines().rev().find_map(value)
+        };
+        let head = answer()?;
+        let branches = answer()?.unwrap_or_default();
+        if let Some(url) = setting("remote.origin.url") {
+            check_url(url)?;
+            status.connection = Connection::Connected(url.to_owned());
+            let (_, remote) = self.pick_branch(&branches)?;
             let count = |rev: &str| -> Result<usize> {
                 self.git
                     .run(&["rev-list", "--count", rev])?
                     .parse()
                     .map_err(|_| Error::InvalidOutput)
             };
-            match (self.revision("HEAD")?, remote) {
+            match (head, remote) {
                 (Some(head), Some(remote)) if head != remote => {
                     let counts = self.git.run(&[
                         "rev-list",
@@ -227,9 +256,7 @@ impl<'a> Backup<'a> {
                 (None, Some(remote)) => status.behind = count(&remote)?,
                 _ => {}
             }
-            status.last_sync = self
-                .git
-                .optional(&["config", "--local", "--get", "remote.origin.lastsync"])?
+            status.last_sync = setting("remote.origin.lastsync")
                 .map(|t| t.parse().map(Timestamp).map_err(|_| Error::InvalidOutput))
                 .transpose()?;
         }
@@ -284,24 +311,32 @@ impl<'a> Backup<'a> {
         self.sync_locked()
     }
 
-    fn branch(&self) -> Result<String> {
-        let names = self.git.run(&[
-            "for-each-ref",
-            "--format=%(refname:strip=3)",
-            "refs/remotes/origin/",
-        ])?;
-        let mut branches = names.lines().filter(|name| *name != "HEAD");
-        if names.lines().any(|n| n == "main") {
-            return Ok("main".into());
+    /// The backup branch of the remote, and its commit unless the remote is empty.
+    fn branch(&self) -> Result<(String, Option<String>)> {
+        self.pick_branch(&self.git.run(&BRANCHES_QUERY)?)
+    }
+
+    fn pick_branch(&self, refs: &str) -> Result<(String, Option<String>)> {
+        let branches: Vec<_> = refs
+            .lines()
+            .filter_map(|line| line.rsplit_once(' '))
+            .filter(|(name, _)| *name != "HEAD")
+            .collect();
+        let main = branches.iter().find(|(name, _)| *name == "main");
+        let named = |(name, id): &(&str, &str)| (name.to_string(), Some(id.to_string()));
+        match (main, branches.as_slice()) {
+            (Some(main), _) => Ok(named(main)),
+            (None, []) => Ok(("main".into(), None)),
+            (None, [only]) => Ok(named(only)),
+            (None, _) => self
+                .git
+                .optional(&["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])?
+                .and_then(|head| {
+                    let name = head.strip_prefix("refs/remotes/origin/")?;
+                    branches.iter().find(|branch| branch.0 == name).map(named)
+                })
+                .ok_or(Error::InvalidRemote),
         }
-        let first = branches.next().unwrap_or("main");
-        if branches.next().is_none() {
-            return Ok(first.into());
-        }
-        self.git
-            .optional(&["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])?
-            .and_then(|r| r.strip_prefix("refs/remotes/origin/").map(str::to_owned))
-            .ok_or(Error::InvalidRemote)
     }
 
     fn sync_locked(&self) -> Result<Synced> {
@@ -333,8 +368,7 @@ impl<'a> Backup<'a> {
             "--no-recurse-submodules",
             "origin",
         ])?;
-        let branch = self.branch()?;
-        let remote = self.revision(&format!("refs/remotes/origin/{branch}"))?;
+        let (branch, remote) = self.branch()?;
         if remote == self.revision("HEAD")? {
             return Ok(());
         }

@@ -17,6 +17,7 @@ am-agents = { path = "crates/agents" }
 am-backup = { path = "crates/backup" }
 am-core = { path = "crates/core" }
 am-deploy = { path = "crates/deploy" }
+am-junction = { path = "crates/junction" }
 am-library = { path = "crates/library" }
 am-prompts = { path = "crates/prompts" }
 am-sources = { path = "crates/sources" }
