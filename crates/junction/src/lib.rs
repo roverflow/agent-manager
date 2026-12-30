@@ -62,7 +62,6 @@ fn on_drive(target: &Path) -> io::Result<PathBuf> {
     if !target.is_absolute() {
         return Err(unsupported());
     }
-    let target = std::path::absolute(target)?;
     let mut parts = target.components();
     let Some(Component::Prefix(prefix)) = parts.next() else {
         return Err(unsupported());
@@ -70,8 +69,18 @@ fn on_drive(target: &Path) -> io::Result<PathBuf> {
     let (Prefix::Disk(drive) | Prefix::VerbatimDisk(drive)) = prefix.kind() else {
         return Err(unsupported());
     };
-    let mut path = PathBuf::from(format!("{}:", char::from(drive)));
-    path.extend(parts);
+    let mut plain = PathBuf::from(format!("{}:", char::from(drive)));
+    plain.extend(parts);
+    let mut path = PathBuf::from(format!(r"{}:\", char::from(drive)));
+    for part in plain.components() {
+        match part {
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
+            Component::ParentDir => {
+                path.pop();
+            }
+            Component::Normal(name) => path.push(name),
+        }
+    }
     Ok(path)
 }
 
@@ -133,7 +142,13 @@ mod tests {
         let target = dir.path().join("größe 1");
         let junction = dir.path().join("junction");
         let verbatim = dir.path().canonicalize().unwrap().join("größe 1");
-        for given in [target.clone(), dir.path().join("x/../größe 1"), verbatim] {
+        let verbatim_dotdot = dir.path().canonicalize().unwrap().join(r"x\..\größe 1");
+        for given in [
+            target.clone(),
+            dir.path().join("x/../größe 1"),
+            verbatim,
+            verbatim_dotdot,
+        ] {
             create(&given, &junction).unwrap();
             assert!(junction.is_symlink());
             assert!(!junction.exists());

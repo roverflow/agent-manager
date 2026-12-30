@@ -204,32 +204,38 @@ impl<'a> Backup<'a> {
             &[
                 "config",
                 "--local",
+                "-z",
                 "--get-regexp",
                 r"^remote\.origin\.(url|lastsync)$",
             ],
             &["rev-parse", "-q", "--verify", "HEAD"],
             &BRANCHES_QUERY,
         ];
-        let mut answers = par_map_large(&queries, |args| self.git.optional(args)).into_iter();
-        let mut answer = || answers.next().unwrap_or(Ok(None));
-        let untracked = answer()?.unwrap_or_default();
+        let [untracked, unstaged, staged, pending, config, head, branches] =
+            <[_; 7]>::try_from(par_map_large(&queries, |args| self.git.optional(args)))
+                .map_err(|_| Error::InvalidOutput)?;
+        let untracked = untracked?.unwrap_or_default();
+        let unstaged = unstaged?.is_none();
+        let staged = staged?.is_none();
+        let pending = pending?.unwrap_or_default();
+        let config = config?.unwrap_or_default();
+        let head = head?;
+        let branches = branches?.unwrap_or_default();
         let mut status = Status {
             connection: Connection::Local,
-            uncommitted: !self.listed(&untracked)?.is_empty()
-                | answer()?.is_none()
-                | answer()?.is_none(),
-            conflicts: Self::parse_pending(&answer()?.unwrap_or_default())?
-                .into_keys()
-                .collect(),
+            uncommitted: !self.listed(&untracked)?.is_empty() || unstaged || staged,
+            conflicts: Self::parse_pending(&pending)?.into_keys().collect(),
             ..Status::default()
         };
-        let config = answer()?.unwrap_or_default();
         let setting = |key: &str| {
-            let value = |line| str::strip_prefix(line, key)?.strip_prefix(' ');
-            config.lines().rev().find_map(value)
+            config.split_terminator('\0').rev().find_map(|entry| {
+                let rest = entry.strip_prefix(key)?;
+                match rest {
+                    "" => Some(""),
+                    _ => rest.strip_prefix('\n'),
+                }
+            })
         };
-        let head = answer()?;
-        let branches = answer()?.unwrap_or_default();
         if let Some(url) = setting("remote.origin.url") {
             check_url(url)?;
             status.connection = Connection::Connected(url.to_owned());

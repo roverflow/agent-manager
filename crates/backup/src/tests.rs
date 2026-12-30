@@ -377,6 +377,24 @@ fn recovery_preserves_notes_written_after_interruption() {
     assert!(record.tags.contains("work"));
 }
 
+#[test]
+fn status_rejects_a_remote_url_with_a_newline() {
+    let p = Pair::new();
+    let a = Backup::new(&p.a);
+    add(&p.a, "one");
+    a.save("first").unwrap();
+    git(
+        &p.a.backup_dir(),
+        &[
+            "config",
+            "--local",
+            "remote.origin.url",
+            "https://example.com/repo.git\ninjected",
+        ],
+    );
+    assert!(matches!(a.status(), Err(Error::InvalidRemote)));
+}
+
 mod content;
 mod transport;
 

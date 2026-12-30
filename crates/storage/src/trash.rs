@@ -402,6 +402,17 @@ mod tests {
         trash.take(&holder).unwrap();
         trash.empty().unwrap();
         assert!(intact());
+
+        fs::create_dir(&holder).unwrap();
+        let missing = dir.path().join("missing");
+        let dangling = holder.join("dangling");
+        let dangling_copy = dir.path().join("dangling-copy");
+        am_junction::create(&missing, &dangling).unwrap();
+        move_by_copy(&dangling, &dangling_copy).unwrap();
+        assert_eq!(occupant(&dangling_copy).unwrap(), Occupant::Link(missing));
+        assert_eq!(occupant(&dangling).unwrap(), Occupant::Absent);
+        remove_link(&dangling_copy).unwrap();
+        assert_eq!(occupant(&dangling_copy).unwrap(), Occupant::Absent);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use am_agents::{Agent, AgentKey};
 use am_library::{MANIFEST, Manifest, SkillName};
 use am_storage::{Digest, Occupant, par_map, par_map_large};
 
-use crate::places::places;
+use crate::places::{places, resolve};
 use crate::{Deployer, Error, Ledger, Place, Result, digest, io};
 
 const MAX_DEPTH: usize = 8;
@@ -371,9 +371,19 @@ fn is_library(dir: &Path, skills: &Path) -> Result<bool> {
     }
     match fs::canonicalize(dir) {
         Ok(real) => Ok(real == skills),
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            Ok(false)
-        }
+        Err(error) if error.kind() == ErrorKind::NotFound => match resolve(dir) {
+            Ok(real) => Ok(real == skills),
+            Err(Error::Storage(am_storage::Error::Io { source, .. }))
+                if matches!(
+                    source.kind(),
+                    ErrorKind::NotFound | ErrorKind::NotADirectory
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        },
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Ok(false),
         Err(error) => Err(io(dir, error)),
     }
 }

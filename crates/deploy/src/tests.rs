@@ -397,3 +397,19 @@ fn switching_modes_preserves_edits_in_trash_and_forgets_the_old_copy() {
         Some(State::Foreign { .. })
     ));
 }
+
+#[test]
+fn a_link_remains_broken_when_the_library_skills_folder_is_missing() {
+    let home = Home::new();
+    fs::create_dir_all(&home.dir).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../manager/library/skills/pdf", home.target()).unwrap();
+    #[cfg(windows)]
+    am_junction::create(&home.library.skill_dir(&name("pdf")), &home.target()).unwrap();
+
+    fs::remove_dir_all(home.library.skills_dir()).unwrap();
+    assert_eq!(
+        home.survey().folders()[0].get(Path::new("pdf")),
+        Some(&State::Broken(name("pdf")))
+    );
+}

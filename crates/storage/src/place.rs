@@ -252,7 +252,11 @@ fn symlink_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     match std::os::windows::fs::symlink_dir(from, to) {
         Err(refused) if refused.raw_os_error() == Some(PRIVILEGE_NOT_HELD) => junction(from, to)
             .map_err(|error| match error.kind() {
-                ErrorKind::NotFound | ErrorKind::AlreadyExists => error,
+                ErrorKind::NotFound
+                | ErrorKind::AlreadyExists
+                | ErrorKind::PermissionDenied
+                | ErrorKind::StorageFull
+                | ErrorKind::ReadOnlyFilesystem => error,
                 _ => refused,
             }),
         result => result,
@@ -285,7 +289,9 @@ pub(crate) fn symlink_any(pointee: &Path, _: &Path, to: &Path) -> std::io::Resul
 
 #[cfg(windows)]
 pub(crate) fn symlink_any(pointee: &Path, source: &Path, to: &Path) -> std::io::Result<()> {
-    if source.is_dir() {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    if fs::symlink_metadata(source)?.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
         symlink_dir(pointee, to)
     } else {
         std::os::windows::fs::symlink_file(pointee, to)
