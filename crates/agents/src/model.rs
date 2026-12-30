@@ -70,6 +70,8 @@ pub struct Agent {
     pub custom: bool,
     /// The icon to show, by agent key.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, such as `"t3"` for a T3 Code instance.
+    pub badge: Option<AgentKey>,
     /// Where skills for every project go.
     pub skills_dir: PathBuf,
     /// Where skills for one project go, relative to it, or `None` when it reads none there.

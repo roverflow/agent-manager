@@ -345,7 +345,12 @@ fn mark(state: &State, skill: &SkillOverview, agent: &AgentOverview, look: &Look
         Held::Yes => format!("Take from {name}"),
         Held::Through(owners) => through(name, owners, state.overview()),
     };
-    let logo = state.logos.view(&agent.icon.0, name, look);
+    let logo = state.logos.view(
+        &agent.icon.0,
+        agent.badge.as_ref().map(|b| b.0.as_str()),
+        name,
+        look,
+    );
     let mark = el()
         .key(format!("mark-{}", agent.key.0))
         .label(name)

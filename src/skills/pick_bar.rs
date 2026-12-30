@@ -127,7 +127,12 @@ fn agent_box(state: &State, agent: &AgentOverview, picks: &[SkillName], look: &L
     .child(
         state
             .logos
-            .view(&agent.icon.0, &agent.name, look)
+            .view(
+                &agent.icon.0,
+                agent.badge.as_ref().map(|b| b.0.as_str()),
+                &agent.name,
+                look,
+            )
             .a11y_hidden(),
     )
     .child(

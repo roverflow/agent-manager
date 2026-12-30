@@ -167,3 +167,13 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Spec> {
 pub(crate) fn find(key: &str) -> Option<&'static Spec> {
     all().find(|spec| spec.key == key)
 }
+
+/// Resolves either a built-in agent key or a T3-hosted instance key (`t3:<spec>[:<instance>]`).
+pub(crate) fn for_key(key: &str) -> Option<&'static Spec> {
+    if let Some(spec) = find(key) {
+        return Some(spec);
+    }
+    let rest = key.strip_prefix("t3:")?;
+    let spec_key = rest.split_once(':').map_or(rest, |(base, _)| base);
+    find(spec_key)
+}

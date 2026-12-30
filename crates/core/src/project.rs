@@ -38,6 +38,8 @@ pub struct ProjectAgent {
     pub name: String,
     /// The agent whose logo it shows.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, if any.
+    pub badge: Option<AgentKey>,
     /// Relative folder inside a project where this agent reads skills, if any.
     pub skills_dir: Option<String>,
 }
@@ -127,6 +129,8 @@ pub struct ProjectAgentPrompts {
     pub name: String,
     /// The agent whose logo it shows.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, if any.
+    pub badge: Option<AgentKey>,
     /// Global, project and local instruction files in read order.
     pub layers: AgentLayers,
 }
@@ -150,6 +154,7 @@ impl App {
                 key: agent.key.clone(),
                 name: agent.name.clone(),
                 icon: agent.icon.clone(),
+                badge: agent.badge.clone(),
                 skills_dir: agent.project_skills_dir.clone(),
             })
             .collect();
@@ -186,6 +191,7 @@ impl App {
                     key: agent.key.clone(),
                     name: agent.name.clone(),
                     icon: agent.icon.clone(),
+                    badge: agent.badge.clone(),
                     layers,
                 })
             })

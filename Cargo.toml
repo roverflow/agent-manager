@@ -10,7 +10,7 @@ members = ["crates/*", "xtask"]
 
 # The version of every release. Tags are this with a `v` in front.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 
 [workspace.dependencies]
 am-agents = { path = "crates/agents" }

@@ -79,6 +79,8 @@ pub struct AgentOverview {
     pub name: String,
     /// The agent whose logo it shows.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, if any.
+    pub badge: Option<AgentKey>,
     /// The state of its global skills.
     pub skills: SkillsOverview,
 }
@@ -144,6 +146,7 @@ impl App {
                         key: agent.key.clone(),
                         name: agent.name.clone(),
                         icon: agent.icon.clone(),
+                        badge: agent.badge.clone(),
                         skills: agent_skills(&survey, &agent.key, &library),
                     })
                     .collect(),

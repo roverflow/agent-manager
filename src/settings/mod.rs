@@ -329,6 +329,7 @@ impl State {
                 enabled: true,
                 custom: true,
                 icon: key,
+                badge: None,
                 skills_dir,
                 project_skills_dir,
                 also_reads: Vec::new(),

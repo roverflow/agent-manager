@@ -6,9 +6,11 @@ use crate::model::{
     Agent, AgentKey, AgentSettings, Category, CustomAgent, Environment, Error, NoPrompt, PromptFile,
 };
 use crate::specs::{self, GlobalPrompt, GlobalPromptSpec, Spec};
+use crate::t3;
 
 /// Works out every agent for this machine, in the user's order: first the ones in
-/// `settings.order`, then the built-in ones, then the ones the user added.
+/// `settings.order`, then the built-in ones (with any T3 Code instances right after their
+/// base agent), then the ones the user added.
 ///
 /// # Errors
 /// When `settings` cannot be used.
@@ -16,8 +18,20 @@ pub fn resolve(env: &Environment, settings: &AgentSettings) -> Result<Vec<Agent>
     validate_settings(settings)?;
 
     let mut cache = ProbeCache::new(env);
-    let mut out = Vec::with_capacity(specs::COUNT + settings.custom.len());
-    let mut emitted = HashSet::with_capacity(specs::COUNT + settings.custom.len());
+    let discovered = t3::discover(env, settings, &mut cache);
+    let mut t3_by_key: HashMap<String, Agent> = discovered
+        .iter()
+        .cloned()
+        .map(|agent| (agent.key.0.clone(), agent))
+        .collect();
+    let t3_order: Vec<(String, String)> = discovered
+        .into_iter()
+        .map(|agent| (agent.icon.0, agent.key.0))
+        .collect();
+
+    let cap = specs::COUNT + t3_by_key.len() + settings.custom.len();
+    let mut out = Vec::with_capacity(cap);
+    let mut emitted = HashSet::with_capacity(cap);
 
     let custom_by_key: HashMap<&str, &CustomAgent> = settings
         .custom
@@ -31,22 +45,34 @@ pub fn resolve(env: &Environment, settings: &AgentSettings) -> Result<Vec<Agent>
             continue;
         }
         if let Some(spec) = specs::find(name) {
-            emitted.insert(spec.key);
+            emitted.insert(spec.key.to_owned());
             out.push(resolve_builtin(spec, settings, &mut cache));
+        } else if let Some(agent) = t3_by_key.remove(name) {
+            emitted.insert(agent.key.0.clone());
+            out.push(agent);
         } else if let Some(&custom) = custom_by_key.get(name) {
-            emitted.insert(custom.key.0.as_str());
+            emitted.insert(custom.key.0.clone());
             out.push(resolve_custom(custom, settings));
         }
     }
 
     for spec in specs::all() {
-        if emitted.insert(spec.key) {
+        if emitted.insert(spec.key.to_owned()) {
             out.push(resolve_builtin(spec, settings, &mut cache));
+        }
+        for (icon, key) in &t3_order {
+            if icon == spec.key
+                && !emitted.contains(key.as_str())
+                && let Some(agent) = t3_by_key.remove(key.as_str())
+            {
+                emitted.insert(agent.key.0.clone());
+                out.push(agent);
+            }
         }
     }
 
     for custom in &settings.custom {
-        if emitted.insert(custom.key.0.as_str()) {
+        if emitted.insert(custom.key.0.clone()) {
             out.push(resolve_custom(custom, settings));
         }
     }
@@ -67,7 +93,11 @@ fn validate_settings(settings: &AgentSettings) -> Result<(), Error> {
     let mut seen_custom = HashSet::with_capacity(settings.custom.len());
     for custom in &settings.custom {
         let raw = custom.key.0.as_str();
-        if raw.trim().is_empty() || specs::find(raw).is_some() || !seen_custom.insert(raw) {
+        if raw.trim().is_empty()
+            || raw.starts_with("t3:")
+            || specs::find(raw).is_some()
+            || !seen_custom.insert(raw)
+        {
             return Err(Error::BadKey(custom.key.clone()));
         }
         if !custom.skills_dir.is_absolute() {
@@ -114,11 +144,16 @@ fn validate_project_dir(dir: &str) -> Result<(), Error> {
 fn resolve_builtin(spec: &Spec, settings: &AgentSettings, cache: &mut ProbeCache<'_>) -> Agent {
     let key = AgentKey(spec.key.to_owned());
     let skills_override = settings.skills_dirs.get(&key);
+    let env_dir = env_root(spec, cache.env);
     let skills_dir = match skills_override {
         Some(path) => path.clone(),
-        None => cache.resolve_rel(spec.skills_dir),
+        None => env_dir
+            .as_deref()
+            .and_then(|root| skills_under_root(spec, root))
+            .unwrap_or_else(|| cache.resolve_rel(spec.skills_dir)),
     };
     let installed = skills_override.is_some()
+        || env_dir.as_deref().is_some_and(|dir| cache.exists(dir))
         || spec
             .detect_dirs
             .iter()
@@ -133,6 +168,7 @@ fn resolve_builtin(spec: &Spec, settings: &AgentSettings, cache: &mut ProbeCache
 
     Agent {
         icon: key.clone(),
+        badge: None,
         enabled: !settings.disabled.contains(&key),
         key,
         name: spec.name.to_owned(),
@@ -161,6 +197,7 @@ fn resolve_custom(custom: &CustomAgent, settings: &AgentSettings) -> Agent {
 
     Agent {
         icon: custom.icon.clone().unwrap_or_else(|| custom.key.clone()),
+        badge: None,
         enabled: !settings.disabled.contains(&custom.key),
         key: custom.key.clone(),
         name: custom.name.clone(),
@@ -175,6 +212,65 @@ fn resolve_custom(custom: &CustomAgent, settings: &AgentSettings) -> Agent {
     }
 }
 
+pub(crate) fn env_root(spec: &Spec, env: &Environment) -> Option<PathBuf> {
+    let GlobalPrompt::File(prompt_spec) = spec.prompt else {
+        return None;
+    };
+    let var = prompt_spec.env_var?;
+    env.vars.get(var).filter(|dir| dir.is_absolute()).cloned()
+}
+
+pub(crate) fn skills_under_root(spec: &Spec, root: &Path) -> Option<PathBuf> {
+    let GlobalPrompt::File(prompt_spec) = spec.prompt else {
+        return None;
+    };
+    let suffix = if prompt_spec.root.is_empty() {
+        spec.skills_dir
+    } else {
+        spec.skills_dir
+            .strip_prefix(prompt_spec.root)?
+            .strip_prefix('/')?
+    };
+    Some(root.join(suffix))
+}
+
+pub(crate) fn prompt_under_root(
+    spec: &Spec,
+    root: &Path,
+    home: &Path,
+) -> Result<PromptFile, NoPrompt> {
+    let prompt_spec = match spec.prompt {
+        GlobalPrompt::File(prompt_spec) => prompt_spec,
+        GlobalPrompt::None(reason) => return Err(reason),
+    };
+    let path = root.join(prompt_spec.file);
+    let override_path = prompt_spec
+        .override_file
+        .map(|name| path.with_file_name(name));
+    let also_reads = prompt_spec
+        .also_reads
+        .iter()
+        .map(|rel| {
+            if !prompt_spec.root.is_empty()
+                && let Some(suffix) = rel
+                    .strip_prefix(prompt_spec.root)
+                    .and_then(|rest| rest.strip_prefix('/'))
+            {
+                root.join(suffix)
+            } else {
+                home.join(rel)
+            }
+        })
+        .collect();
+
+    Ok(PromptFile {
+        path,
+        char_limit: prompt_spec.char_limit,
+        override_path,
+        also_reads,
+    })
+}
+
 fn resolve_prompt(
     spec: &Spec,
     skills_override: Option<&Path>,
@@ -186,22 +282,7 @@ fn resolve_prompt(
     };
 
     let root = prompt_root(spec, prompt_spec, skills_override, cache);
-    let path = root.join(prompt_spec.file);
-    let override_path = prompt_spec
-        .override_file
-        .map(|name| path.with_file_name(name));
-    let also_reads = prompt_spec
-        .also_reads
-        .iter()
-        .map(|rel| cache.env.home.join(rel))
-        .collect();
-
-    Ok(PromptFile {
-        path,
-        char_limit: prompt_spec.char_limit,
-        override_path,
-        also_reads,
-    })
+    prompt_under_root(spec, &root, &cache.env.home)
 }
 
 fn prompt_root(
@@ -263,7 +344,7 @@ fn is_shared_skills_dir(skills_dir: &Path, env: &Environment) -> bool {
 }
 
 /// Per-call filesystem probe cache so each candidate path incurs at most one metadata call.
-struct ProbeCache<'a> {
+pub(crate) struct ProbeCache<'a> {
     env: &'a Environment,
     exists: HashMap<PathBuf, bool>,
     real: HashMap<PathBuf, PathBuf>,
@@ -278,7 +359,7 @@ impl<'a> ProbeCache<'a> {
         }
     }
 
-    fn exists(&mut self, path: &Path) -> bool {
+    pub(crate) fn exists(&mut self, path: &Path) -> bool {
         if let Some(&hit) = self.exists.get(path) {
             return hit;
         }
@@ -287,7 +368,7 @@ impl<'a> ProbeCache<'a> {
         present
     }
 
-    fn real(&mut self, path: &Path) -> PathBuf {
+    pub(crate) fn real(&mut self, path: &Path) -> PathBuf {
         if let Some(hit) = self.real.get(path) {
             return hit.clone();
         }
@@ -302,7 +383,7 @@ impl<'a> ProbeCache<'a> {
         (alt != default).then_some(alt)
     }
 
-    fn resolve_rel(&mut self, rel: &str) -> PathBuf {
+    pub(crate) fn resolve_rel(&mut self, rel: &str) -> PathBuf {
         let default = self.env.home.join(rel);
         let Some(alt) = self.config_fallback(rel, &default) else {
             return default;
@@ -325,7 +406,11 @@ impl<'a> ProbeCache<'a> {
             .is_some_and(|alt| self.exists(&alt))
     }
 
-    fn resolve_also_reads(&mut self, skills_dir: &Path, extra_scan_dirs: &[&str]) -> Vec<PathBuf> {
+    pub(crate) fn resolve_also_reads(
+        &mut self,
+        skills_dir: &Path,
+        extra_scan_dirs: &[&str],
+    ) -> Vec<PathBuf> {
         if extra_scan_dirs.is_empty() {
             return Vec::new();
         }

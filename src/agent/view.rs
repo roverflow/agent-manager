@@ -167,7 +167,12 @@ fn header(state: &State, detail: &AgentDetail, look: &Look) -> El {
                 .child(
                     state
                         .logos
-                        .view(&detail.icon.0, &detail.name, look)
+                        .view(
+                            &detail.icon.0,
+                            detail.badge.as_ref().map(|b| b.0.as_str()),
+                            &detail.name,
+                            look,
+                        )
                         .a11y_hidden(),
                 ),
         )

@@ -37,6 +37,7 @@ fn agent(name: &str, path: PathBuf) -> Agent {
         enabled: true,
         custom: false,
         icon: key(name),
+        badge: None,
         skills_dir: PathBuf::new(),
         project_skills_dir: None,
         also_reads: Vec::new(),

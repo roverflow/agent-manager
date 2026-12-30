@@ -642,7 +642,12 @@ fn agent_mark(state: &State, skill: &ProjectSkill, agent: &ProjectAgent, look: &
     let entry = skill.states.get(&agent.key);
     let present = entry.is_some();
     let local = matches!(entry, Some(ProjectSkillState::Local { .. }));
-    let logo = state.logos.view(&agent.icon.0, &agent.name, look);
+    let logo = state.logos.view(
+        &agent.icon.0,
+        agent.badge.as_ref().map(|b| b.0.as_str()),
+        &agent.name,
+        look,
+    );
     let help = match entry {
         Some(ProjectSkillState::Local { .. }) => {
             format!("Owned by this project in {}", agent.name)

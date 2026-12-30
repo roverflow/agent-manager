@@ -20,6 +20,7 @@ fn agent(key: &str, dir: &Path) -> Agent {
         enabled: true,
         custom: true,
         icon: AgentKey(key.into()),
+        badge: None,
         skills_dir: dir.into(),
         project_skills_dir: None,
         also_reads: Vec::new(),

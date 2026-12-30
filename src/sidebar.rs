@@ -447,7 +447,12 @@ fn agents(state: &State, overview: &Overview, look: &Look) -> Vec<(El, Option<St
         let status = status::skills(&agent.name, &agent.skills);
         let row = Row {
             key: &format!("agent-{}", agent.key.0),
-            icon: state.logos.view(&agent.icon.0, &agent.name, look),
+            icon: state.logos.view(
+                &agent.icon.0,
+                agent.badge.as_ref().map(|b| b.0.as_str()),
+                &agent.name,
+                look,
+            ),
             name: &agent.name,
             ink: look.ink,
             status: status.as_ref(),

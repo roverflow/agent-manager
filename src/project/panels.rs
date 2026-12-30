@@ -115,7 +115,12 @@ pub(super) fn inspector_panel(
             .child(
                 state
                     .logos
-                    .view(&agent.icon.0, &agent.name, look)
+                    .view(
+                        &agent.icon.0,
+                        agent.badge.as_ref().map(|b| b.0.as_str()),
+                        &agent.name,
+                        look,
+                    )
                     .a11y_hidden(),
             )
             .child(
@@ -304,7 +309,12 @@ pub(super) fn add_panel(
             .child(
                 state
                     .logos
-                    .view(&agent.icon.0, &agent.name, look)
+                    .view(
+                        &agent.icon.0,
+                        agent.badge.as_ref().map(|b| b.0.as_str()),
+                        &agent.name,
+                        look,
+                    )
                     .a11y_hidden(),
             )
             .child(

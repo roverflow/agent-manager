@@ -110,7 +110,11 @@ pub(crate) const SPECS: &[Spec] = &[
     Spec::coding("pi", "Pi", ".pi/agent/skills", &[".pi/agent"])
         .project_skills_dir(".pi/skills")
         .extra_scan_dirs(SHARED_SKILLS)
-        .prompt(GlobalPromptSpec::new(".pi/agent", "AGENTS.md").override_file("AGENTS.override.md"))
+        .prompt(
+            GlobalPromptSpec::new(".pi/agent", "AGENTS.md")
+                .env("PI_CODING_AGENT_DIR")
+                .override_file("AGENTS.override.md"),
+        )
         .project_chains(&[&[&["AGENTS.override.md"], &["AGENTS.md"], &["CLAUDE.md"]]]),
     Spec::coding("pochi", "Pochi", ".pochi/skills", &[".pochi"])
         .prompt(GlobalPromptSpec::new(".pochi", "README.pochi.md"))

@@ -7,6 +7,7 @@ mod model;
 mod project;
 mod resolve;
 mod specs;
+mod t3;
 #[cfg(test)]
 mod tests;
 

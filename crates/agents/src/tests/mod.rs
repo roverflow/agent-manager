@@ -510,3 +510,170 @@ fn project_prompts_handle_precedence_shadowing_scopes_and_rule_folders() {
     );
     assert!(project_prompts(&AgentKey("unknown".to_owned()), Path::new("/nonexistent")).is_empty());
 }
+
+#[test]
+fn env_var_moves_skills_folder_and_marks_installed() {
+    let home = tempdir().unwrap();
+    let moved_gemini = home.path().join("custom-gemini");
+    fs::create_dir_all(&moved_gemini).unwrap();
+    let e = Environment {
+        vars: BTreeMap::from([("GEMINI_HOME".to_owned(), moved_gemini.clone())]),
+        ..env(&home)
+    };
+    let agents = resolve(&e, &AgentSettings::default()).unwrap();
+    let ag = agent(&agents, "antigravity");
+    assert!(ag.installed);
+    assert_eq!(ag.skills_dir, moved_gemini.join("config/skills"));
+    let prompt = ag.prompt.as_ref().unwrap();
+    assert_eq!(prompt.path, moved_gemini.join("AGENTS.md"));
+    assert_eq!(prompt.also_reads, vec![moved_gemini.join("GEMINI.md")]);
+}
+
+#[test]
+fn t3_discovers_antigravity_and_extra_coding_agent_accounts_without_duplicating_defaults() {
+    let home = tempdir().unwrap();
+    let ag_hash = crate::t3::sha256_hex("antigravity");
+    assert_eq!(
+        ag_hash,
+        "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
+    );
+    let ag_work_hash = crate::t3::sha256_hex("antigravity_work");
+    let state_dir = home.path().join(".t3/userdata");
+    let ag_profile = state_dir.join("providers/antigravity").join(&ag_hash);
+    let ag_work_profile = state_dir.join("providers/antigravity").join(&ag_work_hash);
+    fs::create_dir_all(ag_profile.join("config")).unwrap();
+    fs::create_dir_all(ag_work_profile.join("config")).unwrap();
+    fs::create_dir_all(home.path().join(".claude")).unwrap();
+    fs::create_dir_all(home.path().join(".claude_work")).unwrap();
+    fs::create_dir_all(home.path().join(".codex_personal")).unwrap();
+
+    fs::write(
+        state_dir.join("settings.json"),
+        r#"{
+          "providerInstances": {
+            "antigravity": { "driver": "antigravity", "enabled": true, "config": {} },
+            "antigravity_work": {
+              "driver": "antigravity",
+              "displayName": "Antigravity Work",
+              "enabled": true,
+              "config": {}
+            },
+            "claudeAgent": { "driver": "claudeAgent", "config": {} },
+            "claude_work": {
+              "driver": "claudeAgent",
+              "displayName": "Claude Work",
+              "config": { "homePath": "~/.claude_work" }
+            },
+            "codex": { "driver": "codex", "config": {} },
+            "codex_personal": {
+              "driver": "codex",
+              "displayName": "Codex Personal",
+              "environment": [{ "name": "CODEX_HOME", "value": "~/.codex_personal" }],
+              "config": {}
+            }
+          }
+        }"#,
+    )
+    .unwrap();
+
+    let agents = resolve(&env(&home), &AgentSettings::default()).unwrap();
+    assert_eq!(agents.len(), 59 + 4);
+
+    assert!(agents.iter().all(|a| a.key.0 != "t3:claude_code"));
+    assert!(agents.iter().all(|a| a.key.0 != "t3:codex"));
+
+    let t3_ag = agent(&agents, "t3:antigravity");
+    assert_eq!(t3_ag.name, "Antigravity");
+    assert_eq!(t3_ag.icon.0, "antigravity");
+    assert_eq!(t3_ag.badge.as_ref().map(|b| b.0.as_str()), Some("t3"));
+    assert!(t3_ag.installed && t3_ag.enabled && !t3_ag.custom);
+    assert_eq!(t3_ag.skills_dir, ag_profile.join("config/skills"));
+    assert_eq!(
+        t3_ag.prompt.as_ref().unwrap().path,
+        ag_profile.join("AGENTS.md")
+    );
+    assert_eq!(
+        t3_ag.prompt.as_ref().unwrap().also_reads,
+        vec![ag_profile.join("GEMINI.md")]
+    );
+
+    let t3_ag_work = agent(&agents, "t3:antigravity:antigravity_work");
+    assert_eq!(t3_ag_work.name, "Antigravity Work");
+    assert_eq!(t3_ag_work.skills_dir, ag_work_profile.join("config/skills"));
+
+    let t3_claude = agent(&agents, "t3:claude_code:claude_work");
+    assert_eq!(t3_claude.name, "Claude Work");
+    assert_eq!(t3_claude.icon.0, "claude_code");
+    assert_eq!(t3_claude.badge.as_ref().map(|b| b.0.as_str()), Some("t3"));
+    assert_eq!(
+        t3_claude.skills_dir,
+        home.path().join(".claude_work/skills")
+    );
+    assert_eq!(
+        t3_claude.prompt.as_ref().unwrap().path,
+        home.path().join(".claude_work/CLAUDE.md")
+    );
+
+    let t3_codex = agent(&agents, "t3:codex:codex_personal");
+    assert_eq!(t3_codex.name, "Codex Personal");
+    assert_eq!(t3_codex.icon.0, "codex");
+    assert_eq!(t3_codex.badge.as_ref().map(|b| b.0.as_str()), Some("t3"));
+    assert_eq!(
+        t3_codex.skills_dir,
+        home.path().join(".codex_personal/skills")
+    );
+    assert_eq!(
+        t3_codex.prompt.as_ref().unwrap().path,
+        home.path().join(".codex_personal/AGENTS.md")
+    );
+    assert_eq!(
+        t3_codex.prompt.as_ref().unwrap().override_path,
+        Some(home.path().join(".codex_personal/AGENTS.override.md"))
+    );
+
+    assert_eq!(
+        listed("t3:claude_code:claude_work", &["CLAUDE.md"]),
+        vec![
+            ("CLAUDE.md".to_owned(), Scope::Project, Reading::Read),
+            ("AGENTS.md".to_owned(), Scope::Project, Reading::Missing),
+            ("CLAUDE.local.md".to_owned(), Scope::Local, Reading::Missing),
+        ]
+    );
+    assert_eq!(
+        listed("t3:antigravity", &["AGENTS.md"]),
+        vec![("AGENTS.md".to_owned(), Scope::Project, Reading::Read)]
+    );
+
+    let ordered = resolve(
+        &env(&home),
+        &AgentSettings {
+            disabled: BTreeSet::from([AgentKey("t3:antigravity".to_owned())]),
+            order: vec![AgentKey("t3:claude_code:claude_work".to_owned())],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(ordered[0].key.0, "t3:claude_code:claude_work");
+    assert!(!agent(&ordered, "t3:antigravity").enabled);
+}
+
+#[test]
+fn t3_antigravity_respects_disabled_flag_and_discovers_without_settings_file() {
+    let home = tempdir().unwrap();
+    let state_dir = home.path().join(".t3/userdata");
+    let ag_profile = state_dir
+        .join("providers/antigravity")
+        .join(crate::t3::sha256_hex("antigravity"));
+    fs::create_dir_all(ag_profile.join("config")).unwrap();
+
+    let without_settings = resolve(&env(&home), &AgentSettings::default()).unwrap();
+    assert!(without_settings.iter().any(|a| a.key.0 == "t3:antigravity"));
+
+    fs::write(
+        state_dir.join("settings.json"),
+        r#"{ "providerInstances": { "antigravity": { "driver": "antigravity", "enabled": false } } }"#,
+    )
+    .unwrap();
+    let disabled = resolve(&env(&home), &AgentSettings::default()).unwrap();
+    assert!(disabled.iter().all(|a| a.key.0 != "t3:antigravity"));
+}
