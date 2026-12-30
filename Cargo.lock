@@ -68,11 +68,19 @@ name = "am-deploy"
 version = "0.1.0"
 dependencies = [
  "am-agents",
+ "am-junction",
  "am-library",
  "am-storage",
  "serde",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "am-junction"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -115,6 +123,7 @@ dependencies = [
 name = "am-storage"
 version = "0.1.0"
 dependencies = [
+ "am-junction",
  "blake3",
  "serde",
  "serde_json",

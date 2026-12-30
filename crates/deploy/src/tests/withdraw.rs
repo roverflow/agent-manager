@@ -41,7 +41,7 @@ fn withdrawal_uses_link_destinations_even_when_renamed_nested_shared_or_broken()
     for path in [renamed, nested, broken] {
         assert_eq!(occupant(&path).unwrap(), Occupant::Absent);
     }
-    assert_eq!(fs::read_link(unrelated).unwrap(), other);
+    assert_eq!(pointee(&unrelated), other);
     assert_eq!(
         fs::read_to_string(home.target().join("SKILL.md")).unwrap(),
         "foreign twin"
@@ -126,7 +126,7 @@ fn putting_back_restores_links_edits_and_records_but_only_of_the_named_skills() 
     {
         item.result.unwrap();
     }
-    assert_eq!(fs::read_link(&renamed).unwrap(), source);
+    assert_eq!(pointee(&renamed), source);
     assert_eq!(occupant(&other).unwrap(), Occupant::Absent);
     assert!(matches!(
         home.survey().folders()[0].get(Path::new("pdf")),
@@ -168,4 +168,36 @@ fn an_edit_made_after_the_expected_state_was_read_is_not_replaced() {
         fs::read_to_string(home.target().join("SKILL.md")).unwrap(),
         "edited meanwhile"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_to_the_library_is_a_link_that_can_be_withdrawn_and_put_back() {
+    let home = Home::new();
+    let source = home.library.skill_dir(&name("pdf"));
+    fs::create_dir(&home.dir).unwrap();
+    am_junction::create(&source, &home.target()).unwrap();
+    let linked = || {
+        let survey = home.survey();
+        assert_eq!(
+            survey.folders()[0].get(Path::new("pdf")),
+            Some(&State::Linked(name("pdf")))
+        );
+        survey
+    };
+    let skills = [name("pdf")];
+    let report = home
+        .deploy
+        .apply(withdraw(&linked(), &skills, false))
+        .unwrap();
+    assert_eq!(report.items[0].result.as_ref().unwrap(), &Action::Remove);
+    assert_eq!(occupant(&home.target()).unwrap(), Occupant::Absent);
+    assert_eq!(
+        fs::read_to_string(source.join("SKILL.md")).unwrap(),
+        "original"
+    );
+
+    let back = home.deploy.put_back(&report.withdrawn(), &skills).unwrap();
+    assert!(back.items[0].result.is_ok());
+    linked();
 }

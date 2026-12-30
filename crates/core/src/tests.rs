@@ -19,6 +19,8 @@ mod history;
 mod overview;
 #[path = "share_tests.rs"]
 mod share;
+#[path = "timings_tests.rs"]
+mod timings;
 
 struct Home {
     dir: TempDir,
@@ -42,7 +44,7 @@ impl Home {
             home: self.path(""),
             ..Environment::default()
         };
-        App::open(&self.path(".agent-manager"), env).unwrap()
+        App::open(&self.dir.path().join(".agent-manager"), env).unwrap()
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -328,12 +330,14 @@ fn updating_replaces_changed_skills_and_unedited_copies_only() {
             Err(Error::Library(LibraryError::Exists(_)))
         ));
     }
+    let url = home.dir.path().join("repo").display().to_string();
+    let url = format!("file:///{}", url.replace('\\', "/").trim_start_matches('/'));
     app.library()
         .edit(|catalog| {
             for (name, record) in &mut catalog.skills {
                 record.note = "kept".into();
                 record.source = Source::Git(GitSource {
-                    url: format!("file://{}", repo.display()),
+                    url: url.clone(),
                     subpath: name.as_str().into(),
                     branch: None,
                     revision: first.clone(),

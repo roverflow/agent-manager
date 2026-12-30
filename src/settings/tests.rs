@@ -86,8 +86,13 @@ fn agents_tab_toggles_reorders_edits_paths_and_adds_custom_agent() {
         mods: Mods::NONE,
     });
     window.click("custom-agent-dir");
+    let folder = if cfg!(windows) {
+        r"C:\Users\sam\.acme\skills"
+    } else {
+        "/home/sam/.acme/skills"
+    };
     window.rt.key(KeyEvent {
-        key: Key::Text("/home/sam/.acme/skills".into()),
+        key: Key::Text(folder.into()),
         mods: Mods::NONE,
     });
     window.settle();

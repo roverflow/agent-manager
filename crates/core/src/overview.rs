@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use am_agents::{Agent, AgentKey};
 use am_backup::{Error as BackupError, Status as BackupStatus};
 use am_deploy::{Folder, State, Survey};
 use am_library::{GitSource, Skill, SkillName, Snapshot, Source};
 use am_prompts::{Error as PromptsError, Status as PromptStatus};
-use am_storage::{Timestamp, par_map};
+use am_storage::{Timestamp, par_map_large};
 
 use crate::app::App;
 use crate::error::Result;
@@ -118,35 +119,40 @@ impl App {
     /// When the library, the settings or the records of copies cannot be read. Anything else
     /// that cannot be read is part of the overview.
     pub fn overview(&self) -> Result<Overview> {
-        let library = self.library().refresh()?;
-        let settings = self.settings()?;
-        let agents: Vec<Agent> = self
-            .agents()?
-            .into_iter()
-            .filter(|agent| agent.installed && agent.enabled)
-            .collect();
-        let survey = self.deployer().survey(&agents, None)?;
-        let projects = par_map(&settings.projects, |path| self.project(&agents, path));
-        let importable: BTreeSet<SkillName> = importable(&survey, &library)
-            .map(|(_, name)| name)
-            .collect();
-        Ok(Overview {
-            names: library.skills.iter().map(|s| s.name.folded()).collect(),
-            skills: self.skills_overview(&library, &survey),
-            importable: importable.len(),
-            prompts_to_review: self.prompts_to_review(&agents),
-            agents: agents
-                .iter()
-                .map(|agent| AgentOverview {
-                    key: agent.key.clone(),
-                    name: agent.name.clone(),
-                    icon: agent.icon.clone(),
-                    skills: agent_skills(&survey, &agent.key, &library),
-                })
-                .collect(),
-            projects: projects.into_iter().collect::<Result<_>>()?,
-            history: self.history().past(&library, &self.library().trash()),
-            backup: self.backup().status(),
+        thread::scope(|scope| {
+            let backup = scope.spawn(|| self.backup().status());
+            let library = self.library().refresh()?;
+            let settings = self.settings()?;
+            let agents: Vec<Agent> = self
+                .agents()?
+                .into_iter()
+                .filter(|agent| agent.installed && agent.enabled)
+                .collect();
+            let survey = self.deployer().survey(&agents, None)?;
+            let projects = par_map_large(&settings.projects, |path| self.project(&agents, path));
+            let importable: BTreeSet<SkillName> = importable(&survey, &library)
+                .map(|(_, name)| name)
+                .collect();
+            Ok(Overview {
+                names: library.skills.iter().map(|s| s.name.folded()).collect(),
+                skills: self.skills_overview(&library, &survey),
+                importable: importable.len(),
+                prompts_to_review: self.prompts_to_review(&agents),
+                agents: agents
+                    .iter()
+                    .map(|agent| AgentOverview {
+                        key: agent.key.clone(),
+                        name: agent.name.clone(),
+                        icon: agent.icon.clone(),
+                        skills: agent_skills(&survey, &agent.key, &library),
+                    })
+                    .collect(),
+                projects: projects.into_iter().collect::<Result<_>>()?,
+                history: self.history().past(&library, &self.library().trash()),
+                backup: backup
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            })
         })
     }
 

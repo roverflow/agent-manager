@@ -10,10 +10,23 @@ const MAX_THREADS: usize = 8;
 ///
 /// Short lists run on the calling thread, where starting threads would cost more than it saves.
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map_on_threads(items, ITEMS_PER_THREAD, f)
+}
+
+/// [`par_map`] for items that are each worth a thread, such as whole folders or programs to run.
+pub fn par_map_large<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map_on_threads(items, 1, f)
+}
+
+fn map_on_threads<T: Sync, R: Send>(
+    items: &[T],
+    items_per_thread: usize,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let cores = thread::available_parallelism().map_or(1, NonZero::get);
     let threads = items
         .len()
-        .div_ceil(ITEMS_PER_THREAD)
+        .div_ceil(items_per_thread)
         .min(cores)
         .min(MAX_THREADS);
     if threads <= 1 {

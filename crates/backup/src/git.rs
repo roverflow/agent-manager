@@ -1,3 +1,4 @@
+use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -97,19 +98,16 @@ impl Git {
     }
 
     pub(crate) fn optional(&self, args: &[&str]) -> Result<Option<String>> {
-        let out = self.command(args).output()?;
-        if out.status.success() {
-            Ok(Some(
-                String::from_utf8(out.stdout)
-                    .map_err(|_| Error::InvalidTree("non-UTF-8 data".into()))?
-                    .trim_end_matches('\n')
-                    .to_owned(),
-            ))
-        } else if out.status.code() == Some(1) && out.stderr.is_empty() {
-            Ok(None)
-        } else {
-            Err(Error::Git(redact(&out.stderr)))
-        }
+        output(self.command(args))
+    }
+
+    /// Runs `git update-index` on these paths, however many there are.
+    pub(super) fn update_index(&self, paths: &[String]) -> Result<()> {
+        let list = self.dir.join(".git/paths");
+        fs::write(&list, paths.join("\0"))?;
+        let mut command = self.command(&["update-index", "--add", "--remove", "-z", "--stdin"]);
+        command.stdin(File::open(&list)?);
+        output(command).map(drop)
     }
 
     pub(super) fn commit(&self, args: &[&str]) -> Result<String> {
@@ -170,6 +168,22 @@ impl Git {
             }
             Err(Error::Git(message))
         }
+    }
+}
+
+fn output(mut command: Command) -> Result<Option<String>> {
+    let out = command.output()?;
+    if out.status.success() {
+        Ok(Some(
+            String::from_utf8(out.stdout)
+                .map_err(|_| Error::InvalidTree("non-UTF-8 data".into()))?
+                .trim_end_matches('\n')
+                .to_owned(),
+        ))
+    } else if out.status.code() == Some(1) && out.stderr.is_empty() {
+        Ok(None)
+    } else {
+        Err(Error::Git(redact(&out.stderr)))
     }
 }
 
