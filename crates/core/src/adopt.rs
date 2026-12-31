@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use am_agents::AgentKey;
-use am_deploy::{Folder, How, Report, Request, State, Survey, Want, plan};
+use am_deploy::{Error as DeployError, Folder, How, Report, Request, State, Survey, Want, plan};
 use am_library::{Error as LibraryError, NewSkill, SkillName, Source};
 use am_storage::{Digest, Trashed, Tree, par_map};
 
@@ -83,14 +83,26 @@ impl App {
                 Err(error) => adopted.skipped.push((pick.entry.clone(), error)),
             }
         }
-        let mut new = Vec::new();
-        for result in self.library().add(news)? {
+        let how = self.settings()?.how();
+        let (mut new, mut failed) = (Vec::new(), BTreeMap::new());
+        let names: Vec<SkillName> = news.iter().map(|new| new.name.clone()).collect();
+        for (name, result) in names.into_iter().zip(self.library().add(news)?) {
             match result {
                 Ok(name) => new.push(name),
                 Err(LibraryError::Exists(_)) => {}
-                Err(error) => return Err(error.into()),
+                Err(error) => {
+                    failed.insert(name, error);
+                }
             }
         }
+        same.retain(|(pick, _)| {
+            let error = failed.remove(&pick.name);
+            let kept = error.is_none();
+            adopted
+                .skipped
+                .extend(error.map(|error| (pick.entry.clone(), error.into())));
+            kept
+        });
 
         let compared = par_map(&same, |(pick, digest)| -> Result<bool> {
             let dir = self.library().skill_dir(&pick.name);
@@ -116,11 +128,18 @@ impl App {
             }
         }
         adopted.skills = skills.into_iter().collect();
-        let how = self.settings()?.how();
         for (dir, (agent, skills)) in links {
-            adopted
-                .replaced
-                .push(self.replace_foreign(survey, dir, agent, skills, how)?);
+            match self.replace_foreign(survey, dir, agent, skills, how) {
+                Ok(report) => adopted.replaced.push(report),
+                Err(DeployError::Save { source, report }) => {
+                    adopted.replaced.push(report);
+                    let records = self.library().device_dir();
+                    adopted
+                        .skipped
+                        .push((records, DeployError::from(source).into()));
+                }
+                Err(error) => adopted.skipped.push((dir.to_path_buf(), error.into())),
+            }
         }
         if !new.is_empty() {
             let deed = Deed::with_originals(Did::Imported, new, originals(&adopted));
@@ -150,7 +169,7 @@ impl App {
         agent: AgentKey,
         skills: Vec<(SkillName, Digest)>,
         how: How,
-    ) -> Result<Report> {
+    ) -> Result<Report, DeployError> {
         let mut plan = plan(
             survey,
             &Request {
@@ -165,7 +184,7 @@ impl App {
         for (name, digest) in skills {
             plan.expect(&dir.join(&name), digest);
         }
-        Ok(self.deployer().apply(plan)?)
+        self.deployer().apply(plan)
     }
 }
 

@@ -131,21 +131,24 @@ impl State {
         }
     }
 
-    /// Ticks everything listed, or nothing when all of it is ticked.
+    /// Ticks everything listed, or none of it when all of it is ticked. What is ticked out of
+    /// sight stays so.
     fn toggle_all(&mut self) {
         let listed = self.listed();
-        if self.picks(&listed).len() == listed.len() {
-            self.skills.picked.clear();
+        let ticked = self.picks(&listed);
+        if ticked.len() == listed.len() {
+            self.skills.picked.retain(|name| !ticked.contains(name));
             return;
         }
         let Some(overview) = self.overview() else {
             return;
         };
-        self.skills.picked = listed
+        let names: Vec<SkillName> = listed
             .iter()
             .filter_map(|at| overview.skills.get(*at))
             .map(|skill| skill.name.clone())
             .collect();
+        self.skills.picked.extend(names);
     }
 }
 

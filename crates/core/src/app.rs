@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use am_agents::{Agent, Environment, resolve};
-use am_backup::Backup;
+use am_backup::{Backup, Memory};
 use am_deploy::{Deployer, Survey};
 use am_library::Library;
 use am_prompts::Prompts;
@@ -30,6 +30,7 @@ pub struct App {
     fetcher: Fetcher,
     skills_sh: SkillsSh,
     history: History,
+    backup: Memory,
 }
 
 /// The environment of this process, or `None` when the user has no home folder.
@@ -69,6 +70,7 @@ impl App {
             fetcher: fetcher(cache_dir(&library)),
             skills_sh: SkillsSh::new(cache_dir(&library)),
             history: History::open(&library.device_dir())?,
+            backup: Memory::default(),
             library,
         })
     }
@@ -110,7 +112,7 @@ impl App {
     /// The history of the library, and its copy elsewhere.
     #[must_use]
     pub fn backup(&self) -> Backup<'_> {
-        Backup::new(&self.library)
+        Backup::remembering(&self.library, &self.backup)
     }
 
     /// The settings as they are on disk.

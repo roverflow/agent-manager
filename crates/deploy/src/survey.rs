@@ -11,7 +11,7 @@ use am_library::{MANIFEST, Manifest, SkillName};
 use am_storage::{Digest, Occupant, par_map, par_map_large};
 
 use crate::places::{places, resolve};
-use crate::{Deployer, Error, Ledger, Place, Result, digest, io};
+use crate::{Deployer, Error, Ledger, Place, Result, io};
 
 const MAX_DEPTH: usize = 8;
 
@@ -190,7 +190,9 @@ impl Deployer {
         let sources: Vec<_> = sources.into_iter().collect();
         let current = par_map(&sources, |skill| {
             let dir = self.skills.join(skill);
-            has_manifest(&dir)?.then(|| digest(&dir)).transpose()
+            has_manifest(&dir)?
+                .then(|| self.digests.of(&dir))
+                .transpose()
         });
         let current: HashMap<_, _> = sources
             .into_iter()
@@ -198,7 +200,7 @@ impl Deployer {
             .collect();
         let compared = par_map(&copies, |(_, path, record, _)| {
             let original = current[&record.skill].as_ref().map_err(Arc::clone)?;
-            let content = digest(path).map_err(Arc::new)?;
+            let content = self.digests.of(path).map_err(Arc::new)?;
             Ok::<_, Arc<Error>>((content, original.as_ref() != Some(&record.digest)))
         });
         let mut failures = HashMap::new();

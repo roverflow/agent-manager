@@ -170,6 +170,7 @@ impl State {
             if let Ok(detail) = detail
                 && state.agent.key.as_ref() == Some(&reload)
             {
+                state.agent.load_seq += 1;
                 state.agent.apply_loaded(detail);
             }
             state.outcome = Some(Outcome::imported(adopted));
@@ -221,6 +222,7 @@ impl State {
             if let Ok(detail) = detail
                 && state.agent.key.as_ref() == Some(&reload)
             {
+                state.agent.load_seq += 1;
                 state.agent.apply_loaded(detail);
             }
             if let Some(outcome) = Outcome::shared(&reload, &called, false, false, shared) {
@@ -294,6 +296,7 @@ impl State {
             if let Ok(detail) = detail
                 && state.agent.key.as_ref() == Some(&reload)
             {
+                state.agent.load_seq += 1;
                 state.agent.apply_loaded(detail);
             }
             if let Some(outcome) = Outcome::shared(&reload, &called, true, false, shared) {
@@ -349,6 +352,7 @@ impl State {
             if let Ok(detail) = detail
                 && state.agent.key.as_ref() == Some(&reload)
             {
+                state.agent.load_seq += 1;
                 state.agent.apply_loaded(detail);
             }
             state.outcome = Some(refresh_outcome(report));
@@ -419,6 +423,22 @@ pub(super) fn outdated_count(detail: &AgentDetail) -> usize {
         .count()
 }
 
+/// The copies that an update replaces. Ones with edits in them are left alone.
+pub(super) fn updatable_count(detail: &AgentDetail) -> usize {
+    let states = detail.skills.iter().map(|skill| &skill.state);
+    let updatable = |state: &&AgentSkillState| {
+        matches!(
+            state,
+            AgentSkillState::Copied {
+                outdated: true,
+                edited: false,
+                ..
+            }
+        )
+    };
+    states.filter(updatable).count()
+}
+
 fn refresh_outcome(report: Result<Report, Error>) -> Outcome {
     let report = match report {
         Ok(report) => report,
@@ -433,7 +453,9 @@ fn refresh_outcome(report: Result<Report, Error>) -> Outcome {
             Err(error) => problems.push(format!("{}: {error}", item.path.display())),
         }
     }
-    let text = if updated == 0 {
+    let text = if updated == 0 && !problems.is_empty() {
+        "Nothing was updated".into()
+    } else if updated == 0 {
         "All copies are already up to date".into()
     } else {
         format!("Updated {}", several(updated, "copy", "copies"))

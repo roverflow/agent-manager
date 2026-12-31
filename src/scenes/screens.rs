@@ -161,7 +161,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
         },
         PromptAgent {
             key: AgentKey("t3:antigravity".into()),
-            name: "Antigravity".into(),
+            name: "Antigravity (T3 Code)".into(),
             icon: AgentKey("antigravity".into()),
             badge: Some(AgentKey("t3".into())),
             active: true,
@@ -455,15 +455,14 @@ pub(super) fn settings_scene(state: &mut State, tab: SettingsTab) {
         ),
         Agent {
             key: AgentKey("t3:antigravity".into()),
-            name: "Antigravity".into(),
+            name: "Antigravity (T3 Code)".into(),
             category: Category::Coding,
             installed: true,
             enabled: true,
             custom: false,
             icon: AgentKey("antigravity".into()),
             badge: Some(AgentKey("t3".into())),
-            skills_dir: "/home/sam/.t3/userdata/providers/antigravity/ac0a3dfd/config/skills"
-                .into(),
+            skills_dir: "/home/sam/.gemini/config/skills".into(),
             project_skills_dir: Some(".agents/skills".into()),
             also_reads: Vec::new(),
             nested: false,

@@ -298,6 +298,7 @@ fn every_agent(state: &mut State) {
         name: agent.name,
         icon: agent.icon,
         badge: agent.badge,
+        shares_with: Vec::new(),
         skills: SkillsOverview::default(),
     });
     state.show(overview(7, agents.collect(), Vec::new(), synced(0)));
@@ -583,6 +584,7 @@ fn agents(known: &[(&str, &str)]) -> Vec<AgentOverview> {
             name: (*name).into(),
             icon: AgentKey((*key).into()),
             badge: None,
+            shares_with: Vec::new(),
             skills: SkillsOverview::default(),
         })
         .collect()

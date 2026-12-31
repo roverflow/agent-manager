@@ -396,6 +396,7 @@ fn status_rejects_a_remote_url_with_a_newline() {
 }
 
 mod content;
+mod memory;
 mod transport;
 
 mod remote;

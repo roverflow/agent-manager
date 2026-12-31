@@ -838,8 +838,24 @@ pub(crate) fn is_up_to_date(file: &am_core::prompts::FileState, rendered: &str) 
     normalize(disk) == normalize(rendered)
 }
 
+/// Whether another agent that is on uses the same file and has its text in it. Two agents with
+/// different texts can't both be in sync there, so syncing one would only undo the other.
+fn file_is_taken(agent: &PromptAgent, overview: &PromptOverview, prompt: &Prompt) -> bool {
+    let Ok(file) = &agent.file else {
+        return false;
+    };
+    let mut others = overview.agents.iter().filter(|other| other.enabled);
+    others.any(|other| {
+        file.same_file_as.contains(&other.key)
+            && other
+                .file
+                .as_ref()
+                .is_ok_and(|file| is_up_to_date(file, &render(prompt, &other.key)))
+    })
+}
+
 /// Whether an agent is enabled, behind the current prompt, and can be synced cleanly.
-pub(crate) fn is_behind(agent: &PromptAgent, prompt: &Prompt) -> bool {
+fn is_behind(agent: &PromptAgent, prompt: &Prompt) -> bool {
     if !agent.enabled {
         return false;
     }
@@ -865,7 +881,7 @@ pub(crate) fn behind_agents<'a>(
     overview
         .agents
         .iter()
-        .filter(|agent| is_behind(agent, prompt))
+        .filter(|agent| is_behind(agent, prompt) && !file_is_taken(agent, overview, prompt))
         .collect()
 }
 

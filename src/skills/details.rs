@@ -281,6 +281,15 @@ fn agent_row(state: &State, skill: &SkillOverview, agent: &AgentOverview, look: 
     if let Some(owners) = owners {
         return toggle.help(skill_row::through(&agent.name, owners, state.overview()));
     }
+    let toggle = if agent.shares_with.is_empty() {
+        toggle
+    } else {
+        let all = skill_row::with_sharers(agent, state.overview());
+        toggle.help(format!(
+            "{} {all}",
+            if on { "Take from" } else { "Give to" }
+        ))
+    };
     let (skill, agent) = (skill.name.clone(), agent.key.clone());
     toggle.on_press(move |state: &mut State, _: &mut Tx| {
         state.share(std::slice::from_ref(&skill), &agent, !on, true);

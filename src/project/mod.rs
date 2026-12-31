@@ -8,7 +8,7 @@ mod skills;
 mod tests;
 mod view;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use am_core::agents::AgentKey;
@@ -95,6 +95,8 @@ pub(crate) struct ProjectScreen {
     pub(crate) add_agents: BTreeSet<AgentKey>,
     pub(crate) confirm_remove: bool,
     pub(crate) busy: bool,
+    /// What was asked for while busy, to be done in that order.
+    waiting: VecDeque<Later>,
     /// Selected agent on the Instructions tab.
     pub(crate) prompt_agent: Option<AgentKey>,
     /// Selected instruction layer for `prompt_agent`.
@@ -108,6 +110,8 @@ pub(crate) struct ProjectScreen {
     undo_seq: u64,
     last_undo: Option<(u64, PromptUndo)>,
 }
+
+type Later = Box<dyn FnOnce(&mut State)>;
 
 impl ProjectScreen {
     pub(crate) fn detail(&self) -> Option<&ProjectDetail> {
@@ -460,9 +464,11 @@ impl State {
             if let Ok(detail) = detail
                 && state.project.path.as_ref() == Some(&reload)
             {
+                state.project.load_seq += 1;
                 state.project.apply_loaded(detail);
             }
             state.outcome = Some(refresh_copies_outcome(report));
+            state.next_project_share();
         }) {
             self.project.busy = false;
             self.outcome = Some(Outcome::failed(&error));
@@ -572,6 +578,7 @@ impl State {
             if let Ok(detail) = detail
                 && state.project.path.as_ref() == Some(&reload)
             {
+                state.project.load_seq += 1;
                 if result.is_ok() {
                     state.project.prompt_draft = None;
                 }
@@ -617,7 +624,9 @@ impl State {
             if let Some(detail) = detail
                 && state.project.path.as_ref() == Some(&detail.path)
             {
-                state.project.prompt_draft = None;
+                if result.is_ok() {
+                    state.project.prompt_draft = None;
+                }
                 state.project.apply_loaded(detail);
             }
             state.outcome = Some(match result {
@@ -639,6 +648,12 @@ impl State {
         self.inspect_prompt_agent(agent, AgentTab::Preview);
     }
 
+    fn next_project_share(&mut self) {
+        if let Some(next) = self.project.waiting.pop_front() {
+            next(self);
+        }
+    }
+
     fn run_project_share(
         &mut self,
         project: PathBuf,
@@ -649,6 +664,9 @@ impl State {
         quiet: bool,
     ) {
         if self.project.busy {
+            self.project.waiting.push_back(Box::new(move |state| {
+                state.run_project_share(project, skills, agents, target_label, give, quiet);
+            }));
             return;
         }
         self.project.busy = true;
@@ -672,14 +690,17 @@ impl State {
             if let Ok(detail) = detail
                 && state.project.path.as_ref() == Some(&reload)
             {
+                state.project.load_seq += 1;
                 state.project.apply_loaded(detail);
             }
             let outcome = project_share_outcome(&target_label, give, shared);
             if !quiet || !outcome.problems.is_empty() || outcome.undo.is_some() {
                 state.outcome = Some(outcome);
             }
+            state.next_project_share();
         }) {
             self.project.busy = false;
+            self.project.waiting.clear();
             self.outcome = Some(Outcome::failed(&error));
         }
     }
@@ -707,7 +728,7 @@ impl State {
                     .entry(agent.clone())
                     .or_insert(ProjectSkillState::Linked { path: deployed });
             } else {
-                let mut states = std::collections::BTreeMap::new();
+                let mut states = BTreeMap::new();
                 states.insert(agent.clone(), ProjectSkillState::Linked { path: deployed });
                 detail.skills.push(am_core::ProjectSkill {
                     name: skill.as_str().to_owned(),
@@ -777,12 +798,24 @@ pub(crate) fn project_title(path: &Path) -> String {
 }
 
 pub(crate) fn outdated_count(detail: &ProjectDetail) -> usize {
-    detail
-        .skills
-        .iter()
-        .flat_map(|skill| skill.states.values())
-        .filter(|state| matches!(state, ProjectSkillState::Copied { outdated: true, .. }))
-        .count()
+    let skills = detail.skills.iter();
+    skills.filter(|skill| skills::is_outdated(skill)).count()
+}
+
+/// The copies that an update replaces. Ones with edits in them are left alone.
+pub(crate) fn updatable_count(detail: &ProjectDetail) -> usize {
+    let states = detail.skills.iter().flat_map(|skill| skill.states.values());
+    let updatable = |state: &&ProjectSkillState| {
+        matches!(
+            state,
+            ProjectSkillState::Copied {
+                outdated: true,
+                edited: false,
+                ..
+            }
+        )
+    };
+    states.filter(updatable).count()
 }
 
 pub(crate) fn active_prompt_files_count(detail: &ProjectDetail) -> usize {
@@ -924,7 +957,9 @@ fn refresh_copies_outcome(report: Result<Report, Error>) -> Outcome {
             Err(error) => problems.push(format!("{}: {error}", item.path.display())),
         }
     }
-    let text = if updated == 0 {
+    let text = if updated == 0 && !problems.is_empty() {
+        "Nothing was updated".into()
+    } else if updated == 0 {
         "All copies are already up to date".into()
     } else {
         format!("Updated {}", several(updated, "copy", "copies"))

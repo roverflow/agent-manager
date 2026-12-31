@@ -14,10 +14,43 @@ use crate::origin::{Origin, check_subpath, check_url};
 const REPOSITORIES: usize = 4;
 
 impl Fetcher {
-    /// [`Fetcher::fetch`] for several origins, a few at the same time. The results are in the
-    /// order given.
+    /// [`Fetcher::fetch`] for several origins, a few at the same time. Skills from the same place
+    /// in a repository are fetched together. The results are in the order given.
     pub fn fetch_all(&self, origins: &[Origin], cancel: &Cancel) -> Vec<Result<Fetched>> {
-        on_threads(REPOSITORIES, origins, |origin| self.fetch(origin, cancel))
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for (at, origin) in origins.iter().enumerate() {
+            let same = groups
+                .iter_mut()
+                .find(|group| same_place(&origins[group[0]], origin));
+            match same {
+                Some(group) => group.push(at),
+                None => groups.push(vec![at]),
+            }
+        }
+        let done = on_threads(REPOSITORIES, &groups, |group| {
+            let Origin::Git(remote) = &origins[group[0]] else {
+                return group
+                    .iter()
+                    .map(|at| self.fetch(&origins[*at], cancel))
+                    .collect();
+            };
+            let wanted: Vec<Option<&str>> = group
+                .iter()
+                .map(|at| match &origins[*at] {
+                    Origin::Git(remote) => remote.skill.as_deref(),
+                    Origin::Folder(_) => None,
+                })
+                .collect();
+            self.fetch_git(remote, &wanted, cancel)
+                .unwrap_or_else(|error| group.iter().map(|_| Err(error.clone())).collect())
+        });
+        let mut results: Vec<(usize, Result<Fetched>)> = groups
+            .into_iter()
+            .flatten()
+            .zip(done.into_iter().flatten())
+            .collect();
+        results.sort_unstable_by_key(|(at, _)| *at);
+        results.into_iter().map(|(_, result)| result).collect()
     }
 
     /// Runs `work` once for each repository and branch among `skills`, on a few threads, and
@@ -67,6 +100,15 @@ impl Fetcher {
             .zip(results)
             .map(|((name, _), result)| (name.clone(), result.unwrap_or(Err(Error::Cancelled))))
             .collect()
+    }
+}
+
+fn same_place(one: &Origin, other: &Origin) -> bool {
+    match (one, other) {
+        (Origin::Git(one), Origin::Git(other)) => {
+            one.url == other.url && one.within == other.within
+        }
+        _ => false,
     }
 }
 

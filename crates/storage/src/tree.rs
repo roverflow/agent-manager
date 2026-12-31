@@ -17,6 +17,23 @@ const SETTLE: Duration = Duration::from_secs(2);
 #[serde(transparent)]
 pub struct Stamp(String);
 
+impl Stamp {
+    /// The stamp of one file, or `None` when it changed so recently that a further change might
+    /// leave the same times behind. `meta` must be its own, not that of what it links to.
+    #[must_use]
+    pub fn of_file(meta: &Metadata) -> Option<Self> {
+        let modified = modified_ns(meta);
+        if modified > settled_ns() {
+            return None;
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&meta.len().to_le_bytes());
+        hasher.update(&modified.to_le_bytes());
+        hasher.update(&changed_ns(meta).to_le_bytes());
+        Some(Self(hasher.finalize().to_hex().to_string()))
+    }
+}
+
 /// Identifies the content of a folder: equal digests mean equal files, wherever they are.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -117,11 +134,7 @@ impl Tree {
     #[must_use]
     pub fn stamp(&self) -> Option<Stamp> {
         let newest = self.entries.iter().map(|entry| entry.modified).max();
-        let settled = SystemTime::now()
-            .checked_sub(SETTLE)
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |time| time.as_nanos());
-        if newest.is_some_and(|newest| newest > settled) {
+        if newest.is_some_and(|newest| newest > settled_ns()) {
             return None;
         }
         let mut hasher = blake3::Hasher::new();
@@ -181,6 +194,14 @@ fn hash_name(hasher: &mut blake3::Hasher, entry: &Entry) {
         hasher.update(&[0]);
     }
     hasher.update(&[tag]);
+}
+
+/// Files modified after this may change again without that showing in their times.
+fn settled_ns() -> u128 {
+    SystemTime::now()
+        .checked_sub(SETTLE)
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_nanos())
 }
 
 fn modified_ns(meta: &Metadata) -> u128 {

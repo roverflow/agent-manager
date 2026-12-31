@@ -307,7 +307,7 @@ fn prompt_root(
     cache.resolve_rel(prompt_spec.root)
 }
 
-fn moved_root(
+pub(crate) fn moved_root(
     spec: &Spec,
     prompt_spec: GlobalPromptSpec,
     skills_override: Option<&Path>,

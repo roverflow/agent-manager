@@ -173,6 +173,13 @@ fn settle(dir: &Path) {
     }
 }
 
+/// Waits until nothing in the folder is so new that its times cannot be trusted yet.
+fn grow_old(dir: &Path) {
+    while Tree::read(dir).unwrap().stamp().is_none() {
+        std::thread::yield_now();
+    }
+}
+
 fn measure<T>(label: &str, times: usize, mut work: impl FnMut() -> T) {
     let times = (0..times)
         .map(|_| {
@@ -221,7 +228,7 @@ fn timings() {
     bench.read(&app, "links");
     bench.give(&app, Want::Absent, How::Link);
     bench.give(&app, Want::Present, How::Copy);
-    settle(&bench.env.home.join(".claude/skills"));
+    grow_old(&bench.env.home);
     bench.read(&app, "copies");
 
     let file = app.library().skill_dir(&bench.names[0]).join("SKILL.md");
@@ -250,12 +257,22 @@ fn timings() {
     measure("backup status, connected", READS, || {
         backup.status().unwrap()
     });
+    grow_old(&app.library().backup_dir().join(".git"));
+    grow_old(&app.library().backup_dir());
+    measure("backup status, connected and unchanged", READS, || {
+        backup.status().unwrap()
+    });
     measure("sync, nothing new", READS, || backup.sync().unwrap());
     measure("sync one edit", READS, || {
         edit();
         backup.sync().unwrap()
     });
     measure("refresh on focus, connected", READS, || {
+        app.overview().unwrap()
+    });
+    grow_old(&app.library().backup_dir().join(".git"));
+    grow_old(&app.library().backup_dir());
+    measure("refresh on focus, connected and unchanged", READS, || {
         app.overview().unwrap()
     });
     measure("start of git", READS, || {

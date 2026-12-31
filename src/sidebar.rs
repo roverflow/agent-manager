@@ -9,8 +9,9 @@ use rune::{
 
 use crate::controls::{icon_button, pressable};
 use crate::icons;
+use crate::outcome::Outcome;
 use crate::skills::Dragged;
-use crate::state::{Content, Page, State};
+use crate::state::{Page, State};
 use crate::status::{self, Status, Tone};
 use crate::theme::Look;
 
@@ -563,7 +564,7 @@ fn add_projects(look: &Look) -> El {
             |state: &mut State, chosen, _: &mut Tx| match chosen {
                 Ok(Some(folders)) => state.add_projects(folders),
                 Ok(None) => {}
-                Err(error) => state.content = Content::Failed(error.to_string()),
+                Err(error) => state.outcome = Some(Outcome::failed(&error)),
             },
         );
     })

@@ -4,6 +4,7 @@
 
 mod error;
 mod git;
+mod memory;
 mod merge;
 #[cfg(test)]
 mod tests;
@@ -12,12 +13,13 @@ mod transaction;
 use am_library::{Library, SkillName};
 use am_storage::{Timestamp, par_map_large, write_atomic};
 use git::{Git, check_url};
-use std::fs::{self, File};
-use std::path::Path;
+use std::fs::{self, File, TryLockError};
+use std::path::{Path, PathBuf};
 use transaction::{Action, PENDING_QUERY, UNTRACKED_QUERY};
 
 pub use error::Error;
 use error::Result;
+pub use memory::Memory;
 
 const BRANCHES_QUERY: [&str; 3] = [
     "for-each-ref",
@@ -115,14 +117,19 @@ pub enum Choice {
 pub struct Backup<'a> {
     library: &'a Library,
     git: Git,
+    memory: Option<&'a Memory>,
 }
 
-fn lock_file(path: &Path) -> Result<File> {
-    let lock = File::options()
+fn open_lock(path: &Path) -> Result<File> {
+    Ok(File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(path)?;
+        .open(path)?)
+}
+
+fn lock_file(path: &Path) -> Result<File> {
+    let lock = open_lock(path)?;
     lock.lock()?;
     Ok(lock)
 }
@@ -134,13 +141,35 @@ impl<'a> Backup<'a> {
         Self {
             library,
             git: Git::new(library.backup_dir()),
+            memory: None,
         }
     }
 
-    fn lock(&self) -> Result<File> {
+    /// Like [`Backup::new`], but [`Backup::status`] starts git only when a file changed since
+    /// `memory` was last used, and does not wait for a sync that is going on.
+    #[must_use]
+    pub fn remembering(library: &'a Library, memory: &'a Memory) -> Self {
+        Self {
+            memory: Some(memory),
+            ..Self::new(library)
+        }
+    }
+
+    fn lock_path(&self) -> Result<PathBuf> {
         let device = self.library.device_dir();
         fs::create_dir_all(&device)?;
-        lock_file(&device.join("backup.lock"))
+        Ok(device.join("backup.lock"))
+    }
+
+    fn lock(&self) -> Result<File> {
+        lock_file(&self.lock_path()?)
+    }
+
+    /// Readers do not wait for each other, only for an operation that changes something.
+    fn read_lock(&self) -> Result<File> {
+        let lock = open_lock(&self.lock_path()?)?;
+        lock.lock_shared()?;
+        Ok(lock)
     }
 
     fn initialized(&self) -> Result<bool> {
@@ -190,7 +219,27 @@ impl<'a> Backup<'a> {
 
     /// Reports local status without contacting the remote.
     pub fn status(&self) -> Result<Status> {
-        let _lock = self.lock()?;
+        let Some(memory) = self.memory else {
+            let _lock = self.read_lock()?;
+            return self.ask_status();
+        };
+        let lock = open_lock(&self.lock_path()?)?;
+        match (lock.try_lock_shared(), memory.last()) {
+            (Ok(()), _) => {}
+            (Err(TryLockError::WouldBlock), Some(status)) => return Ok(status),
+            (Err(TryLockError::WouldBlock), None) => lock.lock_shared()?,
+            (Err(TryLockError::Error(error)), _) => return Err(error.into()),
+        }
+        let evidence = memory::evidence(&self.git.dir)?;
+        if let Some(status) = memory.status_for(evidence.as_ref()) {
+            return Ok(status);
+        }
+        let status = self.ask_status()?;
+        memory.keep(evidence, &status);
+        Ok(status)
+    }
+
+    fn ask_status(&self) -> Result<Status> {
         if !self.initialized()? {
             return Ok(Status::default());
         }
@@ -395,7 +444,7 @@ impl<'a> Backup<'a> {
 
     /// Lists pending versions without fetching.
     pub fn conflicts(&self) -> Result<Vec<SkillName>> {
-        let _lock = self.lock()?;
+        let _lock = self.read_lock()?;
         if !self.initialized()? {
             return Ok(Vec::new());
         }
@@ -415,7 +464,7 @@ impl<'a> Backup<'a> {
 
     /// Returns the latest versions first, including both sides of merges.
     pub fn versions(&self, limit: usize) -> Result<Vec<Version>> {
-        let _lock = self.lock()?;
+        let _lock = self.read_lock()?;
         if !self.initialized()? || self.revision("HEAD")?.is_none() {
             return Ok(Vec::new());
         }

@@ -7,7 +7,7 @@ use crate::controls::{heading, line, main_button, pressable, side_button, text_b
 use crate::outcome::Outcome;
 use crate::prompt::compact_path;
 use crate::settings::{SettingsLoad, SettingsTab, agents};
-use crate::state::{Content, State};
+use crate::state::State;
 use crate::status::{ago, several};
 use crate::theme::Look;
 
@@ -284,7 +284,7 @@ fn projects_section(overview: &SettingsOverview, look: &Look) -> El {
                         state.load_settings();
                     }
                     Ok(None) => {}
-                    Err(error) => state.content = Content::Failed(error.to_string()),
+                    Err(error) => state.outcome = Some(Outcome::failed(&error)),
                 },
             );
         });

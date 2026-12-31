@@ -81,6 +81,9 @@ pub struct AgentOverview {
     pub icon: AgentKey,
     /// Small harness mark drawn over the icon, if any.
     pub badge: Option<AgentKey>,
+    /// The other agents whose own skills folder is the very same one. A skill given to this
+    /// agent or taken from it is given to or taken from them too.
+    pub shares_with: Vec<AgentKey>,
     /// The state of its global skills.
     pub skills: SkillsOverview,
 }
@@ -102,7 +105,8 @@ pub struct SkillsOverview {
     pub unreadable: Vec<PathBuf>,
     /// Skills that could be brought into the library, which has none of that name.
     pub importable: usize,
-    /// Copies that are older than the skill in the library.
+    /// Copies that are older than the skill in the library and can be updated. Ones with edits
+    /// in them are left alone.
     pub outdated: usize,
 }
 
@@ -147,6 +151,7 @@ impl App {
                         name: agent.name.clone(),
                         icon: agent.icon.clone(),
                         badge: agent.badge.clone(),
+                        shares_with: shares_with(&survey, &agent.key),
                         skills: agent_skills(&survey, &agent.key, &library),
                     })
                     .collect(),
@@ -234,6 +239,12 @@ fn holders(survey: &Survey) -> BTreeMap<SkillName, BTreeMap<AgentKey, Has>> {
     holders
 }
 
+fn shares_with(survey: &Survey, agent: &AgentKey) -> Vec<AgentKey> {
+    let places = survey.folders().iter().map(|folder| folder.place.writers());
+    let writers = places.filter(|writers| writers.contains(agent)).flatten();
+    writers.filter(|other| *other != agent).cloned().collect()
+}
+
 fn web_page(source: &GitSource) -> Option<String> {
     let page = source.url.strip_suffix(".git").unwrap_or(&source.url);
     if !page.starts_with("https://") {
@@ -303,6 +314,15 @@ fn foreign<'a>(
 fn outdated(folder: &Folder) -> usize {
     folder
         .entries()
-        .filter(|(_, state)| matches!(state, State::Copied { outdated: true, .. }))
+        .filter(|(_, state)| {
+            matches!(
+                state,
+                State::Copied {
+                    outdated: true,
+                    edited: false,
+                    ..
+                }
+            )
+        })
         .count()
 }

@@ -410,10 +410,7 @@ fn filtered_skills<'a>(state: &State, detail: &'a ProjectDetail) -> Vec<&'a Proj
             SkillFilter::All => true,
             SkillFilter::Library => skill.states.values().any(ProjectSkillState::is_managed),
             SkillFilter::ProjectOnly => skill.states.values().all(|s| !s.is_managed()),
-            SkillFilter::Outdated => skill
-                .states
-                .values()
-                .any(|s| matches!(s, ProjectSkillState::Copied { outdated: true, .. })),
+            SkillFilter::Outdated => is_outdated(skill),
         })
         .filter(|skill| {
             words.iter().all(|word| {
@@ -744,6 +741,11 @@ fn unreadable_banner(unreadable: &[UnreadableFolder], home: &Path, look: &Look) 
         .children(lines)
 }
 
+pub(super) fn is_outdated(skill: &ProjectSkill) -> bool {
+    let mut states = skill.states.values();
+    states.any(|state| matches!(state, ProjectSkillState::Copied { outdated: true, .. }))
+}
+
 fn skill_badge(skill: &ProjectSkill, look: &Look) -> Option<El> {
     let broken = skill
         .states
@@ -753,10 +755,7 @@ fn skill_badge(skill: &ProjectSkill, look: &Look) -> Option<El> {
         .states
         .values()
         .any(|s| matches!(s, ProjectSkillState::Copied { edited: true, .. }));
-    let outdated = skill
-        .states
-        .values()
-        .any(|s| matches!(s, ProjectSkillState::Copied { outdated: true, .. }));
+    let outdated = is_outdated(skill);
     let project_only = skill.states.values().all(|s| !s.is_managed());
 
     let (words, color, fill) = if broken {

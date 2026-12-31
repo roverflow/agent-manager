@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::model::{Agent, AgentKey, AgentSettings, Environment, NoPrompt, PromptFile};
-use crate::resolve::{ProbeCache, env_root, prompt_under_root, skills_under_root};
+use crate::resolve::{ProbeCache, env_root, moved_root, prompt_under_root, skills_under_root};
 use crate::specs::{self, GlobalPrompt, Spec};
 
 const BADGE: &str = "t3";
@@ -82,11 +82,28 @@ const DRIVERS: &[DriverMap] = &[
     },
 ];
 
+/// Instances stay unparsed here, so that one T3 Code wrote in a new way does not hide the rest.
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct T3Settings {
     #[serde(default)]
-    provider_instances: BTreeMap<String, ProviderInstance>,
+    provider_instances: BTreeMap<String, serde_json::Value>,
+}
+
+/// The `skills.json` of an Antigravity profile: more folders it loads skills from.
+#[derive(Default, Deserialize)]
+struct SkillsConfig {
+    #[serde(default)]
+    entries: Option<Vec<SkillsEntry>>,
+}
+
+#[derive(Deserialize)]
+struct SkillsEntry {
+    path: String,
+    #[serde(default)]
+    include_only: Option<Vec<String>>,
+    #[serde(default)]
+    exclude: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -98,7 +115,7 @@ struct ProviderInstance {
     #[serde(default)]
     enabled: Option<bool>,
     #[serde(default)]
-    environment: Vec<EnvEntry>,
+    environment: Option<Vec<EnvEntry>>,
     #[serde(default)]
     config: serde_json::Value,
 }
@@ -132,7 +149,11 @@ pub(crate) fn discover(
     let mut seen_keys = HashSet::new();
     let mut seen_ag_hashes = HashSet::new();
 
-    for (instance_id, instance) in &t3_settings.provider_instances {
+    for (instance_id, instance) in t3_settings.provider_instances {
+        let Ok(instance) = serde_json::from_value::<ProviderInstance>(instance) else {
+            continue;
+        };
+        let (instance_id, instance) = (instance_id.as_str(), &instance);
         let Some(mapping) = DRIVERS
             .iter()
             .find(|entry| entry.t3_driver == instance.driver)
@@ -145,7 +166,9 @@ pub(crate) fn discover(
         if mapping.profile_subdir == Some("antigravity") {
             seen_ag_hashes.insert(sha256_hex(instance_id));
         }
-        if !instance.enabled.unwrap_or(mapping.default_enabled) {
+        let in_config = instance.config.get("enabled").and_then(|on| on.as_bool());
+        let enabled = instance.enabled.or(in_config);
+        if !enabled.unwrap_or(mapping.default_enabled) {
             continue;
         }
         if let Some(agent) = resolve_instance(
@@ -244,7 +267,7 @@ fn discover_unlisted_antigravity(
                 return None;
             }
             let name = entry.file_name().into_string().ok()?;
-            Some((name, path))
+            is_sha256(&name).then_some((name, path))
         })
         .collect();
     dirs.sort_by(|a, b| a.0.cmp(&b.0));
@@ -261,9 +284,12 @@ fn discover_unlisted_antigravity(
             continue;
         }
         let (key, name) = if is_default {
-            (AgentKey(format!("t3:{}", spec.key)), spec.name.to_owned())
+            (
+                AgentKey(format!("t3:{}", spec.key)),
+                default_name(spec.name, ANTIGRAVITY_DRIVER, ANTIGRAVITY_DRIVER),
+            )
         } else {
-            let short = &hash[..hash.len().min(8)];
+            let short = &hash[..8];
             (
                 AgentKey(format!("t3:{}:{short}", spec.key)),
                 format!("{} ({short})", spec.name),
@@ -285,16 +311,20 @@ fn build_agent(
     cache: &mut ProbeCache<'_>,
 ) -> Agent {
     let skills_override = settings.skills_dirs.get(&key);
-    let skills_dir = match skills_override {
-        Some(path) => path.clone(),
-        None => skills_under_root(spec, root).unwrap_or_else(|| root.join("skills")),
+    let default_dir = skills_under_root(spec, root).unwrap_or_else(|| root.join("skills"));
+    let (default_dir, more) = if spec.key == ANTIGRAVITY_DRIVER {
+        profile_folders(spec, root, default_dir, env, cache)
+    } else {
+        let more = also_reads_for_root(spec, root, &default_dir, cache);
+        (default_dir, more)
     };
+    let skills_dir = skills_override.cloned().unwrap_or(default_dir);
     let project_skills_dir = settings
         .project_skills_dirs
         .get(&key)
         .cloned()
         .or_else(|| spec.project_skills_dir.map(str::to_owned));
-    let also_reads = also_reads_for_root(spec, root, &skills_dir, cache);
+    let also_reads = distinct(&skills_dir, more, cache);
     let prompt = resolve_instance_prompt(spec, root, skills_override.map(PathBuf::as_path), env);
     let enabled = !settings.disabled.contains(&key);
 
@@ -321,16 +351,75 @@ fn resolve_instance_prompt(
     skills_override: Option<&Path>,
     env: &Environment,
 ) -> Result<PromptFile, NoPrompt> {
-    let effective_root = match skills_override {
-        Some(dir)
-            if dir.ends_with("skills")
-                && matches!(spec.prompt, GlobalPrompt::File(p) if spec.skills_dir.strip_suffix("/skills") == Some(p.root)) =>
-        {
-            dir.parent().unwrap_or(root)
-        }
-        _ => root,
+    let GlobalPrompt::File(prompt_spec) = spec.prompt else {
+        return prompt_under_root(spec, root, &env.home);
     };
+    let moved = moved_root(spec, prompt_spec, skills_override, env);
+    let effective_root = moved.as_deref().unwrap_or(root);
     prompt_under_root(spec, effective_root, &env.home)
+}
+
+/// The folder skills go to in an Antigravity profile, and the others it loads them from.
+///
+/// Antigravity refuses to read through a link that leaves the profile, so the link T3 Code puts
+/// at `config/skills` does not count. The folders named in the `skills.json` beside it do, and
+/// that is how T3 Code shares the ones in `~/.gemini`.
+fn profile_folders(
+    spec: &Spec,
+    root: &Path,
+    own: PathBuf,
+    env: &Environment,
+    cache: &mut ProbeCache<'_>,
+) -> (PathBuf, Vec<PathBuf>) {
+    let config = own.with_file_name("skills.json");
+    let mut folders: Vec<PathBuf> = has_items(&own).then_some(own).into_iter().collect();
+    folders.extend(listed_folders(&config, env));
+    let cli = root.join("antigravity-cli/skills");
+    folders.extend(has_items(&cli).then_some(cli));
+    if folders.is_empty() {
+        return (cache.resolve_rel(spec.skills_dir), Vec::new());
+    }
+    let first = folders.remove(0);
+    (first, folders)
+}
+
+/// Whether this is a real folder with something in it.
+fn has_items(dir: &Path) -> bool {
+    fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())
+        && fs::read_dir(dir).is_ok_and(|mut items| items.next().is_some())
+}
+
+/// The folders a `skills.json` names. One that takes only some of a folder's skills is left
+/// out, since a skill put there may not be loaded.
+fn listed_folders(config: &Path, env: &Environment) -> Vec<PathBuf> {
+    let listed: SkillsConfig = fs::read_to_string(config)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let is_empty = |names: &Option<Vec<String>>| names.as_ref().is_none_or(Vec::is_empty);
+    listed
+        .entries
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| is_empty(&entry.include_only) && is_empty(&entry.exclude))
+        .filter_map(|entry| {
+            expand_home(&entry.path, &env.home)
+                .or_else(|| Some(config.parent()?.join(entry.path.trim())))
+        })
+        .collect()
+}
+
+/// The existing folders among `dirs`, each once, without `first`.
+fn distinct(first: &Path, dirs: Vec<PathBuf>, cache: &mut ProbeCache<'_>) -> Vec<PathBuf> {
+    let mut seen = vec![cache.real(first)];
+    dirs.into_iter()
+        .filter(|dir| {
+            let real = cache.real(dir);
+            let new = cache.exists(dir) && !seen.contains(&real);
+            seen.push(real);
+            new
+        })
+        .collect()
 }
 
 fn also_reads_for_root(
@@ -382,6 +471,7 @@ fn configured_root(instance: &ProviderInstance, spec: &Spec, env: &Environment) 
     instance
         .environment
         .iter()
+        .flatten()
         .rev()
         .find(|entry| entry.name == env_var)
         .and_then(|entry| entry.value.as_str())
@@ -416,7 +506,7 @@ fn instance_key(spec_key: &str, t3_driver: &str, instance_id: &str) -> AgentKey 
 
 fn default_name(spec_name: &str, t3_driver: &str, instance_id: &str) -> String {
     if instance_id == t3_driver {
-        spec_name.to_owned()
+        format!("{spec_name} (T3 Code)")
     } else {
         format!("{spec_name} ({instance_id})")
     }
@@ -445,6 +535,10 @@ fn read_settings(path: &Path) -> T3Settings {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
+}
+
+fn is_sha256(name: &str) -> bool {
+    name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// FIPS 180-4 SHA-256 hex digest, matching T3 Code's profile directory hash for instance IDs.

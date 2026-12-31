@@ -8,6 +8,7 @@ use crate::add::{SIDES, field_box};
 use crate::agent::panel::{add_panel, info_panel};
 use crate::agent::{
     AgentFilter, AgentLoad, importable_skills, managed_skills, outdated_count, shared_count,
+    updatable_count,
 };
 use crate::controls::{
     heading, icon_button, line, main_button, pressable, side_button, text_button,
@@ -124,7 +125,7 @@ fn failed(state: &State, error: &str, look: &Look) -> El {
 
 fn header(state: &State, detail: &AgentDetail, look: &Look) -> El {
     let path_label = compact_path(&detail.skills_dir, &detail.home);
-    let outdated = outdated_count(detail);
+    let outdated = updatable_count(detail);
 
     let refresh_btn = (outdated > 0).then(|| {
         let label = format!("Update {}", several(outdated, "copy", "copies"));
