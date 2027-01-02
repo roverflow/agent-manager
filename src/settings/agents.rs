@@ -394,7 +394,12 @@ fn agent_row(
         .child(
             state
                 .logos
-                .view(&agent.icon.0, &agent.name, look)
+                .view(
+                    &agent.icon.0,
+                    agent.badge.as_ref().map(|b| b.0.as_str()),
+                    &agent.name,
+                    look,
+                )
                 .opacity(if agent.enabled { 1.0 } else { 0.55 })
                 .a11y_hidden(),
         )

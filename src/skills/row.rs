@@ -340,12 +340,18 @@ fn mark(state: &State, skill: &SkillOverview, agent: &AgentOverview, look: &Look
     let held = state.held(skill, &agent.key);
     let on = held != Held::No;
     let name = agent.name.as_str();
+    let all = with_sharers(agent, state.overview());
     let help = match &held {
-        Held::No => format!("Give to {name}"),
-        Held::Yes => format!("Take from {name}"),
+        Held::No => format!("Give to {all}"),
+        Held::Yes => format!("Take from {all}"),
         Held::Through(owners) => through(name, owners, state.overview()),
     };
-    let logo = state.logos.view(&agent.icon.0, name, look);
+    let logo = state.logos.view(
+        &agent.icon.0,
+        agent.badge.as_ref().map(|b| b.0.as_str()),
+        name,
+        look,
+    );
     let mark = el()
         .key(format!("mark-{}", agent.key.0))
         .label(name)
@@ -382,6 +388,25 @@ fn mark(state: &State, skill: &SkillOverview, agent: &AgentOverview, look: &Look
         .on_press(move |state: &mut State, _: &mut Tx| {
             state.share(std::slice::from_ref(&skill), &agent, !on, true);
         })
+}
+
+/// The agent, and the ones that change with it because they use the same folder.
+pub(super) fn with_sharers(agent: &AgentOverview, overview: Option<&Overview>) -> String {
+    let agents = overview.map_or(&[][..], |overview| &overview.agents);
+    let others: Vec<&str> = agents
+        .iter()
+        .filter(|other| agent.shares_with.contains(&other.key))
+        .map(|other| other.name.as_str())
+        .collect();
+    match others.as_slice() {
+        [] => agent.name.clone(),
+        [one] => format!("{} and {one}, which share a folder", agent.name),
+        [one, rest @ ..] => format!(
+            "{}, {one} and {} more, which share a folder",
+            agent.name,
+            rest.len()
+        ),
+    }
 }
 
 /// Why an agent has a skill that was not given to it.

@@ -4,8 +4,8 @@ use am_core::agents::AgentKey;
 use am_core::library::SkillName;
 use rune::{Ime, Key};
 
-use crate::skills::Dragged;
 use crate::skills::changes::Change;
+use crate::skills::{Dragged, Held};
 use crate::state::{Page, State};
 use crate::tests::{Window, scene};
 
@@ -117,8 +117,12 @@ fn the_box_above_ticks_everything_listed_and_nothing_else() {
     assert_eq!(skills_shown(&window), ["api-design", "incident-review"]);
     window.click("pick-all");
     assert_eq!(window.rt.state.skills.picked, window.rt.state.updates);
+    window.rt.state.skills.picked.insert(name("changelog"));
     window.click("pick-all");
-    assert!(window.rt.state.skills.picked.is_empty());
+    let picked = &window.rt.state.skills.picked;
+    assert!(picked.iter().eq([&name("changelog")]), "{picked:?}");
+    window.click("pick-all");
+    assert_eq!(window.rt.state.skills.picked.len(), 3);
 }
 
 fn drag(window: &mut Window, from: &str, to: &str) {
@@ -293,4 +297,27 @@ fn a_skill_that_comes_back_at_the_top_is_in_sight() {
     });
     window.settle();
     assert_eq!(window.one(&key).rect[1], list[1]);
+}
+
+#[test]
+fn agents_with_one_folder_change_together() {
+    let mut state = scene("everyday");
+    let overview = match &mut state.content {
+        crate::state::Content::Ready(overview) => overview,
+        _ => panic!("the scene has skills"),
+    };
+    for (one, other) in [("codex", "cursor"), ("cursor", "codex")] {
+        let mut agents = overview.agents.iter_mut();
+        let agent = agents.find(|agent| agent.key.0 == one).unwrap();
+        agent.shares_with = vec![AgentKey(other.into())];
+    }
+    let codex = AgentKey("codex".into());
+    state.share(&[name("changelog")], &codex, false, true);
+    let changelog = state.skill(&name("changelog")).unwrap();
+    for agent in ["codex", "cursor"] {
+        assert_eq!(state.held(changelog, &AgentKey(agent.into())), Held::No);
+    }
+    state.share(&[name("changelog")], &AgentKey("cursor".into()), true, true);
+    let changelog = state.skill(&name("changelog")).unwrap();
+    assert_eq!(state.held(changelog, &codex), Held::Yes);
 }

@@ -1,4 +1,5 @@
 mod completeness;
+mod t3;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -509,4 +510,22 @@ fn project_prompts_handle_precedence_shadowing_scopes_and_rule_folders() {
         project_prompts(&AgentKey("openclaw".to_owned()), Path::new("/nonexistent")).is_empty()
     );
     assert!(project_prompts(&AgentKey("unknown".to_owned()), Path::new("/nonexistent")).is_empty());
+}
+
+#[test]
+fn env_var_moves_skills_folder_and_marks_installed() {
+    let home = tempdir().unwrap();
+    let moved_gemini = home.path().join("custom-gemini");
+    fs::create_dir_all(&moved_gemini).unwrap();
+    let e = Environment {
+        vars: BTreeMap::from([("GEMINI_HOME".to_owned(), moved_gemini.clone())]),
+        ..env(&home)
+    };
+    let agents = resolve(&e, &AgentSettings::default()).unwrap();
+    let ag = agent(&agents, "antigravity");
+    assert!(ag.installed);
+    assert_eq!(ag.skills_dir, moved_gemini.join("config/skills"));
+    let prompt = ag.prompt.as_ref().unwrap();
+    assert_eq!(prompt.path, moved_gemini.join("AGENTS.md"));
+    assert_eq!(prompt.also_reads, vec![moved_gemini.join("GEMINI.md")]);
 }

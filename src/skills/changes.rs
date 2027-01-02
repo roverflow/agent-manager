@@ -34,6 +34,8 @@ pub(super) enum Change {
     Share {
         skills: Vec<SkillName>,
         agent: AgentKey,
+        /// The agents whose folder is the same one, so that they change with it.
+        with: Vec<AgentKey>,
         /// What people call the agent.
         called: String,
         give: bool,
@@ -77,6 +79,7 @@ fn expect(expected: &mut BTreeMap<SkillName, BTreeMap<AgentKey, bool>>, change: 
     let Change::Share {
         skills,
         agent,
+        with,
         give,
         ..
     } = change
@@ -85,7 +88,9 @@ fn expect(expected: &mut BTreeMap<SkillName, BTreeMap<AgentKey, bool>>, change: 
     };
     for skill in skills {
         let expected = expected.entry(skill.clone()).or_default();
-        expected.insert(agent.clone(), *give);
+        for agent in std::iter::once(agent).chain(with) {
+            expected.insert(agent.clone(), *give);
+        }
     }
 }
 
@@ -179,7 +184,8 @@ impl State {
         };
         let changed: Vec<SkillName> = skills.iter().filter(differs).cloned().collect();
         let known = overview.agents.iter().find(|one| one.key == *agent);
-        let Some(called) = known.map(|one| one.name.clone()) else {
+        let Some((called, with)) = known.map(|one| (one.name.clone(), one.shares_with.clone()))
+        else {
             return;
         };
         if changed.is_empty() {
@@ -195,6 +201,7 @@ impl State {
         self.change(Change::Share {
             skills: changed,
             agent: agent.clone(),
+            with,
             called,
             give,
             quiet,

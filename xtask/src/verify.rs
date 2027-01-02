@@ -3,6 +3,8 @@
 use std::io;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use crate::process::{output_of, root};
 use crate::rules;
@@ -172,7 +174,7 @@ fn render() -> io::Result<Vec<String>> {
     let home = out.join("home");
     std::fs::create_dir_all(&home)?;
 
-    let mut problems = cargo(&["build", "--quiet", "--package", APP])?;
+    let mut problems = cargo(&["build", "--quiet", "--package", APP, "--profile", "test"])?;
     if !problems.is_empty() {
         return Ok(problems);
     }
@@ -184,23 +186,52 @@ fn render() -> io::Result<Vec<String>> {
         text_of(command.args(args))
     };
     let scenes = app(&["--list-scenes"])?;
-    for scene in std::iter::once(None).chain(scenes.lines().map(Some)) {
-        for theme in ["light", "dark"] {
-            let png = out.join(format!("{}-{theme}.png", scene.unwrap_or("start")));
-            let file = png.to_string_lossy();
-            let mut args = vec!["--theme", theme, "--settle", "--snap", &file];
-            if let Some(scene) = scene {
-                args.extend(["--scene", scene]);
-            }
-            app(&args)?;
-            problems.extend(png_problem(&png)?);
+    let scenes = std::iter::once(None).chain(scenes.lines().map(Some));
+    let images: Vec<_> = scenes
+        .flat_map(|scene| ["light", "dark"].map(|theme| (scene, theme)))
+        .collect();
+    problems.extend(on_every_core(&images, |(scene, theme)| {
+        let png = out.join(format!("{}-{theme}.png", scene.unwrap_or("start")));
+        let file = png.to_string_lossy();
+        let mut args = vec!["--theme", theme, "--settle", "--snap", &file];
+        if let Some(scene) = scene {
+            args.extend(["--scene", scene]);
         }
-    }
+        app(&args)?;
+        png_problem(&png)
+    })?);
     if home.join(".agent-manager").exists() {
         problems.push("rendering opened a library in the home folder".to_owned());
     }
     eprintln!("look at the images in target/verify/");
     Ok(problems)
+}
+
+/// Runs `check` for each item, as many at once as there are cores, and gives the problems found.
+fn on_every_core<I: Sync>(
+    items: &[I],
+    check: impl Fn(&I) -> io::Result<Option<String>> + Sync,
+) -> io::Result<Vec<String>> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut problems = Vec::new();
+        while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+            problems.extend(check(item)?);
+        }
+        Ok(problems)
+    };
+    let cores = thread::available_parallelism()?.get();
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..cores).map(|_| scope.spawn(work)).collect();
+        let mut problems = Vec::new();
+        for worker in workers {
+            let found: io::Result<Vec<String>> = worker
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("a check panicked")));
+            problems.extend(found?);
+        }
+        Ok(problems)
+    })
 }
 
 fn png_problem(png: &Path) -> io::Result<Option<String>> {

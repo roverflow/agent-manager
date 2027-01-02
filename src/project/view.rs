@@ -6,8 +6,8 @@ use crate::controls::{heading, line, main_button, pressable, side_button, text_b
 use crate::icons;
 use crate::outcome::Outcome;
 use crate::project::{
-    ProjectLoad, ProjectTab, active_prompt_files_count, outdated_count, project_title, prompts,
-    skills,
+    ProjectLoad, ProjectTab, active_prompt_files_count, project_title, prompts, skills,
+    updatable_count,
 };
 use crate::prompt::compact_path;
 use crate::skills::accent_update_button;
@@ -139,7 +139,7 @@ fn missing_folder(detail: &ProjectDetail, look: &Look) -> El {
 fn header(state: &State, detail: &ProjectDetail, look: &Look) -> El {
     let title = project_title(&detail.path);
     let path_label = compact_path(&detail.path, &detail.home);
-    let outdated = outdated_count(detail);
+    let outdated = updatable_count(detail);
 
     let refresh_btn = (outdated > 0 && detail.exists).then(|| {
         let label = format!("Update {}", several(outdated, "copy", "copies"));

@@ -16,7 +16,7 @@ use crate::prompt::history::{diff_view, history_tab};
 use crate::prompt::panel::status_badge;
 use crate::prompt::view::{format_size, mono_editor_style, preview_box};
 use crate::prompt::{
-    AgentTab, compact_path, format_number, is_up_to_date, live_status, part_label,
+    AgentTab, compact_path, file_is_taken, format_number, is_up_to_date, live_status, part_label,
 };
 use crate::state::State;
 use crate::theme::Look;
@@ -34,6 +34,8 @@ pub(super) fn view(
     };
     let rendered = render(&state.prompt.draft, &agent.key);
     let status = live_status(agent, &state.prompt.draft);
+    let taken =
+        file_is_taken(agent, overview, &state.prompt.draft) && !is_up_to_date(file, &rendered);
     let surface = if beside { look.page } else { look.card };
     let body_content = match state.prompt.agent_tab {
         AgentTab::Changes => changes_tab(state, agent, file, &rendered, status, surface, look),
@@ -53,7 +55,7 @@ pub(super) fn view(
                 .px(20.0)
                 .py(18.0)
                 .gap(look.px(16.0))
-                .children(notices(overview, agent, file, &rendered, look))
+                .children(notices(overview, agent, file, &rendered, taken, look))
                 .child(body_content),
         );
 
@@ -179,7 +181,12 @@ fn header(
                 .child(
                     state
                         .logos
-                        .view(&agent.icon.0, &agent.name, look)
+                        .view(
+                            &agent.icon.0,
+                            agent.badge.as_ref().map(|b| b.0.as_str()),
+                            &agent.name,
+                            look,
+                        )
                         .a11y_hidden(),
                 )
                 .child(
@@ -282,6 +289,7 @@ fn notices(
     agent: &PromptAgent,
     file: &FileState,
     rendered: &str,
+    taken: bool,
     look: &Look,
 ) -> Option<El> {
     let mut items: Vec<(bool, bool, String)> = Vec::new();
@@ -338,9 +346,13 @@ fn notices(
     if !file.same_file_as.is_empty() {
         let names = format_agent_list(&file.same_file_as, overview);
         items.push((
+            taken,
             false,
-            false,
-            format!("Shares this exact file with {names}."),
+            if taken {
+                format!("Shares this file with {names}, whose different text is in it now. Only one of the texts fits.")
+            } else {
+                format!("Shares this exact file with {names}.")
+            },
         ));
     }
     if items.is_empty() {

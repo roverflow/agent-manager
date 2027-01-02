@@ -21,6 +21,8 @@ pub struct AgentDetail {
     pub name: String,
     /// The agent whose logo it shows.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, if any.
+    pub badge: Option<AgentKey>,
     /// The user's home folder, for shortening displayed paths.
     pub home: PathBuf,
     /// Primary global skills folder for this agent.
@@ -136,6 +138,7 @@ impl App {
             key: agent.key,
             name: agent.name,
             icon: agent.icon,
+            badge: agent.badge,
             home: self.home().to_path_buf(),
             skills_dir: agent.skills_dir,
             project_skills_dir: agent.project_skills_dir,

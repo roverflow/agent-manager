@@ -177,7 +177,7 @@ fn a_skill_says_what_it_is_for_and_where_it_is_from() {
     assert_eq!((pdf.from, pdf.page), (None, None));
     assert_eq!(
         pdf.dir,
-        home.path(".agent-manager").join("library/skills/pdf")
+        home.dir.path().join(".agent-manager/library/skills/pdf")
     );
 
     fs::remove_dir_all(&pdf.dir).unwrap();

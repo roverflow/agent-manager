@@ -31,7 +31,7 @@ const MAX_RESULTS: usize = 300;
 const REQUESTS: usize = 8;
 
 /// What skills do, by [`Listing::id`].
-type Descriptions = BTreeMap<String, Cached<String>>;
+type Descriptions = BTreeMap<String, Cached<Option<String>>>;
 
 type Get = dyn Fn(&str, u64) -> Result<Vec<u8>> + Send + Sync;
 
@@ -238,7 +238,7 @@ impl SkillsSh {
         let mut missing = Vec::new();
         for (at, listing) in listings.iter().enumerate() {
             match saved.get(&listing.id()) {
-                Some(about) if about.is_fresh(DETAIL_AGE) => each(at, Some(about.value.clone())),
+                Some(about) if about.is_fresh(DETAIL_AGE) => each(at, about.value.clone()),
                 _ => missing.push((at, listing)),
             }
         }
@@ -246,7 +246,7 @@ impl SkillsSh {
             let url = format!("{POPULAR}{}", encode_path(&listing.id()));
             let about = parse_about(&self.text(&url, PAGE_BYTES).ok()?);
             each(*at, about.clone());
-            Some((listing.id(), Cached::new(about?)))
+            Some((listing.id(), Cached::new(about)))
         });
         let mut found = found.into_iter().flatten().peekable();
         if found.peek().is_none() {

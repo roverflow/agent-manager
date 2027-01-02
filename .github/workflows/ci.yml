@@ -15,6 +15,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Enough for the line numbers of a panic, and quicker to compile and link.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   verify:
@@ -37,17 +39,17 @@ jobs:
           path: target/verify/*.png
           retention-days: 7
 
-  # Compiles everything, tests included. The tests run on Linux, in `verify`.
+  # Compiles everything, tests included. The tests run here on Windows, and on Linux in `verify`.
+  # Both macOS targets share one runner so a run only needs a single macOS arm64 host.
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
-    name: build (${{ matrix.target }})
+          - { name: x86_64-unknown-linux-gnu, os: ubuntu-latest, targets: x86_64-unknown-linux-gnu, profile: dev }
+          - { name: apple-darwin, os: macos-latest, targets: aarch64-apple-darwin x86_64-apple-darwin, profile: dev }
+          - { name: x86_64-pc-windows-msvc, os: windows-latest, targets: x86_64-pc-windows-msvc, profile: test }
+    name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -55,8 +57,17 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the toolchain in rust-toolchain.toml
-        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+        run: rustup toolchain install && rustup target add ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.target }}
-      - run: cargo build --locked --workspace --all-targets --target ${{ matrix.target }}
+          key: ${{ matrix.name }}
+      - name: Build
+        shell: bash
+        run: |
+          targets=()
+          for target in ${{ matrix.targets }}; do
+            targets+=(--target "$target")
+          done
+          cargo build --locked --workspace --all-targets --profile ${{ matrix.profile }} "${targets[@]}"
+      - if: runner.os == 'Windows'
+        run: cargo test --locked --workspace --target ${{ matrix.targets }}

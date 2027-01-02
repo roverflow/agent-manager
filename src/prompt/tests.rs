@@ -2,7 +2,9 @@ use am_core::agents::AgentKey;
 use am_core::prompts::{Mode, render};
 use rune::{Key, KeyEvent, Mods};
 
-use crate::prompt::{AgentTab, EditorMode, compact_path, format_number};
+use crate::prompt::{
+    AgentTab, EditorMode, PromptLoad, behind_agents, compact_path, format_number, is_up_to_date,
+};
 use crate::tests::Window;
 
 #[test]
@@ -246,4 +248,27 @@ fn helpers_format_paths_and_numbers_cleanly() {
     assert_eq!(format_number(42), "42");
     assert_eq!(format_number(4_000), "4,000");
     assert_eq!(format_number(1_234_567), "1,234,567");
+}
+
+#[test]
+fn agents_with_different_texts_for_one_file_are_not_synced_over_each_other() {
+    let mut state = crate::tests::scene("prompt-everyday");
+    let PromptLoad::Ready(overview) = &mut state.prompt.load else {
+        panic!("the scene has a prompt");
+    };
+    let behind: Vec<AgentKey> = behind_agents(overview, &state.prompt.draft)
+        .iter()
+        .map(|agent| agent.key.clone())
+        .collect();
+    assert_eq!(behind.len(), 1);
+    let in_sync = overview.agents.iter().find(|agent| {
+        let rendered = render(&state.prompt.draft, &agent.key);
+        let file = agent.file.as_ref();
+        agent.enabled && file.is_ok_and(|file| is_up_to_date(file, &rendered))
+    });
+    let in_sync = in_sync.unwrap().key.clone();
+    let mut agents = overview.agents.iter_mut();
+    let agent = agents.find(|agent| agent.key == behind[0]).unwrap();
+    agent.file.as_mut().unwrap().same_file_as = vec![in_sync];
+    assert!(behind_agents(overview, &state.prompt.draft).is_empty());
 }

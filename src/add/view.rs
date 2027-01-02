@@ -539,7 +539,12 @@ pub(crate) fn agent_boxes(state: &State, overview: &Overview, free: bool, look: 
         .child(
             state
                 .logos
-                .view(&agent.icon.0, &agent.name, look)
+                .view(
+                    &agent.icon.0,
+                    agent.badge.as_ref().map(|b| b.0.as_str()),
+                    &agent.name,
+                    look,
+                )
                 .a11y_hidden(),
         )
         .child(

@@ -6,9 +6,10 @@
 //!   `.opencode/skills`; `.agents/skills` is discovery-only.
 //! - `github_copilot`: reads `.agents/skills` in addition to `.copilot/skills` (discovery-only).
 //! - `grok`: global prompt is documented as a folder and file list rather than one path.
-//! - `antigravity`: user skills live in `.gemini/config/skills`, workspace skills in
-//!   `.agents/skills`; detects either `.gemini/antigravity` (App/IDE) or
-//!   `.gemini/antigravity-cli` (CLI-only install).
+//! - `antigravity`: user skills live in `.gemini/config/skills` (plus discovery of
+//!   `.gemini/antigravity-cli/skills`), workspace skills in `.agents/skills`, and global rules
+//!   in `.gemini/AGENTS.md` (with `.gemini/GEMINI.md` also read); detects either
+//!   `.gemini/antigravity` (App/IDE) or `.gemini/antigravity-cli` (CLI-only install).
 //! - `omp_agent`: asymmetric native paths — `.omp/agent/skills` globally vs `.omp/skills`
 //!   in projects.
 //! - `hermes`: scans nested category folders recursively (`nested: true`).
@@ -108,7 +109,7 @@ pub(crate) const SPECS: &[Spec] = &[
         .prompt(GlobalPromptSpec::new(".continue", RULE_FILE))
         .project_chains(&[&[&[".continue/rules/"]]]),
     Spec::coding("grok", "Grok Build CLI", ".grok/skills", &[".grok"])
-        .prompt(GlobalPromptSpec::new(".grok", "AGENTS.md"))
+        .prompt(GlobalPromptSpec::new(".grok", "AGENTS.md").env("GROK_HOME"))
         .project_chains(&[
             &[&["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"]],
             &[&[".grok/rules/"]],
@@ -120,7 +121,12 @@ pub(crate) const SPECS: &[Spec] = &[
         &[".gemini/antigravity", ".gemini/antigravity-cli"],
     )
     .project_skills_dir(".agents/skills")
-    .prompt(GlobalPromptSpec::new(".gemini/config", "AGENTS.md").also_reads(&[".gemini/GEMINI.md"]))
+    .extra_scan_dirs(&[".gemini/antigravity-cli/skills"])
+    .prompt(
+        GlobalPromptSpec::new(".gemini", "AGENTS.md")
+            .env("GEMINI_HOME")
+            .also_reads(&[".gemini/GEMINI.md"]),
+    )
     .project_chains(&[&[&["AGENTS.md", "GEMINI.md"]], &[&[".agents/rules/"]]]),
     Spec::coding("qwen_code", "Qwen Code", ".qwen/skills", &[".qwen"])
         .prompt(GlobalPromptSpec::new(".qwen", "QWEN.md"))

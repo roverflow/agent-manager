@@ -11,7 +11,7 @@ const RULE_MAX_DEPTH: usize = 4;
 /// Of the missing ones, those worth creating.
 #[must_use]
 pub fn project_prompts(agent: &AgentKey, project: &Path) -> Vec<ProjectPrompt> {
-    let Some(spec) = specs::find(&agent.0) else {
+    let Some(spec) = specs::for_key(&agent.0) else {
         return Vec::new();
     };
     let mut files = Vec::new();

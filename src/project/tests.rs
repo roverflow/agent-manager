@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
 use am_core::agents::AgentKey;
+use am_core::library::SkillName;
 use am_core::prompts::Disk;
 use am_core::storage::Digest;
 use rune::{Key, KeyEvent, Mods};
 
 use crate::project::{LayerChoice, ProjectLoad, ProjectTab, SkillFilter};
-use crate::state::Page;
-use crate::tests::Window;
+use crate::state::{Page, State};
+use crate::tests::{Window, scene};
 
 #[test]
 fn project_skills_filter_inspect_toggle_and_add_from_library() {
@@ -224,4 +225,45 @@ fn project_screens_stay_inside_window_at_every_size() {
             "{name} at {size:?}: project page overflows right edge"
         );
     }
+}
+
+#[test]
+fn only_copies_without_edits_are_offered_for_an_update() {
+    let mut state = scene("project-skills");
+    let window = Window::open("project-skills", (1100.0, 720.0), 1.0);
+    let label = window.within("refresh-project-copies", "label").text;
+    assert_eq!(label.as_deref(), Some("Update 1 copy"));
+    let ProjectLoad::Ready(detail) = &mut state.project.load else {
+        panic!("the scene has a project");
+    };
+    for state in detail
+        .skills
+        .iter_mut()
+        .flat_map(|one| one.states.values_mut())
+    {
+        if let am_core::ProjectSkillState::Copied { edited, .. } = state {
+            *edited = true;
+        }
+    }
+    let window = Window::show(state, (1100.0, 720.0), 1.0);
+    let mut all = window.all().into_iter();
+    assert!(all.all(|one| one.key.as_deref() != Some("refresh-project-copies")));
+    window.one("project-filter-outdated");
+}
+
+#[test]
+fn a_press_while_another_is_carried_out_waits_for_it() {
+    let mut state = scene("project-skills");
+    let press = |state: &mut State, skill: &str| {
+        let skills = vec![SkillName::new(skill).unwrap()];
+        let agents = vec![AgentKey("cursor".into())];
+        state.run_project_share("/p".into(), skills, agents, "Cursor".into(), true, true);
+    };
+    press(&mut state, "api-design");
+    press(&mut state, "changelog");
+    assert!(state.project.busy);
+    assert_eq!(state.project.waiting.len(), 1);
+    state.project.busy = false;
+    state.next_project_share();
+    assert!(state.project.busy && state.project.waiting.is_empty());
 }

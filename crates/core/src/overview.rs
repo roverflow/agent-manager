@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use am_agents::{Agent, AgentKey};
 use am_backup::{Error as BackupError, Status as BackupStatus};
 use am_deploy::{Folder, State, Survey};
 use am_library::{GitSource, Skill, SkillName, Snapshot, Source};
 use am_prompts::{Error as PromptsError, Status as PromptStatus};
-use am_storage::{Timestamp, par_map};
+use am_storage::{Timestamp, par_map_large};
 
 use crate::app::App;
 use crate::error::Result;
@@ -78,6 +79,11 @@ pub struct AgentOverview {
     pub name: String,
     /// The agent whose logo it shows.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, if any.
+    pub badge: Option<AgentKey>,
+    /// The other agents whose own skills folder is the very same one. A skill given to this
+    /// agent or taken from it is given to or taken from them too.
+    pub shares_with: Vec<AgentKey>,
     /// The state of its global skills.
     pub skills: SkillsOverview,
 }
@@ -99,7 +105,8 @@ pub struct SkillsOverview {
     pub unreadable: Vec<PathBuf>,
     /// Skills that could be brought into the library, which has none of that name.
     pub importable: usize,
-    /// Copies that are older than the skill in the library.
+    /// Copies that are older than the skill in the library and can be updated. Ones with edits
+    /// in them are left alone.
     pub outdated: usize,
 }
 
@@ -118,35 +125,42 @@ impl App {
     /// When the library, the settings or the records of copies cannot be read. Anything else
     /// that cannot be read is part of the overview.
     pub fn overview(&self) -> Result<Overview> {
-        let library = self.library().refresh()?;
-        let settings = self.settings()?;
-        let agents: Vec<Agent> = self
-            .agents()?
-            .into_iter()
-            .filter(|agent| agent.installed && agent.enabled)
-            .collect();
-        let survey = self.deployer().survey(&agents, None)?;
-        let projects = par_map(&settings.projects, |path| self.project(&agents, path));
-        let importable: BTreeSet<SkillName> = importable(&survey, &library)
-            .map(|(_, name)| name)
-            .collect();
-        Ok(Overview {
-            names: library.skills.iter().map(|s| s.name.folded()).collect(),
-            skills: self.skills_overview(&library, &survey),
-            importable: importable.len(),
-            prompts_to_review: self.prompts_to_review(&agents),
-            agents: agents
-                .iter()
-                .map(|agent| AgentOverview {
-                    key: agent.key.clone(),
-                    name: agent.name.clone(),
-                    icon: agent.icon.clone(),
-                    skills: agent_skills(&survey, &agent.key, &library),
-                })
-                .collect(),
-            projects: projects.into_iter().collect::<Result<_>>()?,
-            history: self.history().past(&library, &self.library().trash()),
-            backup: self.backup().status(),
+        thread::scope(|scope| {
+            let backup = scope.spawn(|| self.backup().status());
+            let library = self.library().refresh()?;
+            let settings = self.settings()?;
+            let agents: Vec<Agent> = self
+                .agents()?
+                .into_iter()
+                .filter(|agent| agent.installed && agent.enabled)
+                .collect();
+            let survey = self.deployer().survey(&agents, None)?;
+            let projects = par_map_large(&settings.projects, |path| self.project(&agents, path));
+            let importable: BTreeSet<SkillName> = importable(&survey, &library)
+                .map(|(_, name)| name)
+                .collect();
+            Ok(Overview {
+                names: library.skills.iter().map(|s| s.name.folded()).collect(),
+                skills: self.skills_overview(&library, &survey),
+                importable: importable.len(),
+                prompts_to_review: self.prompts_to_review(&agents),
+                agents: agents
+                    .iter()
+                    .map(|agent| AgentOverview {
+                        key: agent.key.clone(),
+                        name: agent.name.clone(),
+                        icon: agent.icon.clone(),
+                        badge: agent.badge.clone(),
+                        shares_with: shares_with(&survey, &agent.key),
+                        skills: agent_skills(&survey, &agent.key, &library),
+                    })
+                    .collect(),
+                projects: projects.into_iter().collect::<Result<_>>()?,
+                history: self.history().past(&library, &self.library().trash()),
+                backup: backup
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            })
         })
     }
 
@@ -225,6 +239,12 @@ fn holders(survey: &Survey) -> BTreeMap<SkillName, BTreeMap<AgentKey, Has>> {
     holders
 }
 
+fn shares_with(survey: &Survey, agent: &AgentKey) -> Vec<AgentKey> {
+    let places = survey.folders().iter().map(|folder| folder.place.writers());
+    let writers = places.filter(|writers| writers.contains(agent)).flatten();
+    writers.filter(|other| *other != agent).cloned().collect()
+}
+
 fn web_page(source: &GitSource) -> Option<String> {
     let page = source.url.strip_suffix(".git").unwrap_or(&source.url);
     if !page.starts_with("https://") {
@@ -294,6 +314,15 @@ fn foreign<'a>(
 fn outdated(folder: &Folder) -> usize {
     folder
         .entries()
-        .filter(|(_, state)| matches!(state, State::Copied { outdated: true, .. }))
+        .filter(|(_, state)| {
+            matches!(
+                state,
+                State::Copied {
+                    outdated: true,
+                    edited: false,
+                    ..
+                }
+            )
+        })
         .count()
 }

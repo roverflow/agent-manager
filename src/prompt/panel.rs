@@ -351,7 +351,12 @@ fn agent_row(state: &State, overview: &PromptOverview, agent: &PromptAgent, look
         .child(
             state
                 .logos
-                .view(&agent.icon.0, &agent.name, look)
+                .view(
+                    &agent.icon.0,
+                    agent.badge.as_ref().map(|b| b.0.as_str()),
+                    &agent.name,
+                    look,
+                )
                 .a11y_hidden(),
         )
         .child(
@@ -498,7 +503,12 @@ fn other_agents(state: &State, others: &[&PromptAgent], look: &Look) -> El {
                     .child(
                         state
                             .logos
-                            .view(&agent.icon.0, &agent.name, look)
+                            .view(
+                                &agent.icon.0,
+                                agent.badge.as_ref().map(|b| b.0.as_str()),
+                                &agent.name,
+                                look,
+                            )
                             .opacity(0.65)
                             .a11y_hidden(),
                     )

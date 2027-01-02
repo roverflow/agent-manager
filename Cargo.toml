@@ -10,13 +10,14 @@ members = ["crates/*", "xtask"]
 
 # The version of every release. Tags are this with a `v` in front.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.1"
 
 [workspace.dependencies]
 am-agents = { path = "crates/agents" }
 am-backup = { path = "crates/backup" }
 am-core = { path = "crates/core" }
 am-deploy = { path = "crates/deploy" }
+am-junction = { path = "crates/junction" }
 am-library = { path = "crates/library" }
 am-prompts = { path = "crates/prompts" }
 am-sources = { path = "crates/sources" }
@@ -66,6 +67,31 @@ winresource = { workspace = true }
 
 [profile.release]
 strip = true
+
+# Tests and `cargo xtask verify` draw thousands of frames. The parts of Rune that do that are
+# optimised, which makes them many times faster. The others are not, as compiling them takes
+# longer than it saves.
+[profile.test.package]
+rune-alloc.opt-level = 1
+rune-core.opt-level = 1
+rune-deflate.opt-level = 1
+rune-el.opt-level = 1
+rune-font.opt-level = 1
+rune-image.opt-level = 1
+rune-justify.opt-level = 1
+rune-layout.opt-level = 1
+rune-paint.opt-level = 1
+rune-render-core.opt-level = 1
+rune-render-fx.opt-level = 1
+rune-runtime.opt-level = 1
+rune-runtime-paint.opt-level = 1
+rune-shape.opt-level = 1
+rune-text.opt-level = 1
+rune-text-fonts.opt-level = 1
+rune-text-raster.opt-level = 1
+rune-text-types.opt-level = 1
+rune-unicode.opt-level = 1
+rune-vector.opt-level = 1
 
 [profile.rune-hot]
 inherits = "dev"

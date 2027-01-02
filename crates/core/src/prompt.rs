@@ -30,6 +30,8 @@ pub struct PromptAgent {
     pub name: String,
     /// The agent whose logo it shows.
     pub icon: AgentKey,
+    /// Small harness mark drawn over the icon, if any.
+    pub badge: Option<AgentKey>,
     /// Installed and enabled in settings.
     pub active: bool,
     /// Whether the user asked for it to be synced on this machine.
@@ -54,6 +56,7 @@ impl App {
                 key: agent.key,
                 name: agent.name,
                 icon: agent.icon,
+                badge: agent.badge,
                 active: agent.installed && agent.enabled,
                 enabled: one.enabled,
                 file: one.file,

@@ -192,7 +192,7 @@ fn a_topic_lists_its_skills_with_what_they_do() {
 }
 
 #[test]
-fn a_description_is_asked_for_once_and_a_failure_again() {
+fn a_page_is_asked_for_once_and_a_failure_again() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
     let dir = tempfile::tempdir().unwrap();
@@ -200,22 +200,27 @@ fn a_description_is_asked_for_once_and_a_failure_again() {
         counted.fetch_add(1, Ordering::SeqCst);
         if url == "https://www.skills.sh/a/b/good" {
             Ok(r#"<meta name="description" content="Don&#x27;t &amp; do"/>"#.into())
-        } else {
+        } else if url.ends_with("silent") {
             Ok("<html>".into())
+        } else {
+            Err(Error::Http {
+                url: url.to_owned(),
+                message: "offline".to_owned(),
+            })
         }
     });
-    let both = [listing("a/b", "good", 1), listing("a/b", "bad", 1)];
-    let expected = [Some("Don't & do".to_owned()), None];
+    let all = ["good", "silent", "down"].map(|name| listing("a/b", name, 1));
+    let expected = [Some(Some("Don't & do".to_owned())), Some(None), None];
     let ask = || {
-        let told = std::sync::Mutex::new(vec![None, None]);
-        sh.about(&both, &|at, about| told.lock().unwrap()[at] = about)
+        let told = std::sync::Mutex::new(vec![None, None, None]);
+        sh.about(&all, &|at, about| told.lock().unwrap()[at] = Some(about))
             .unwrap();
         told.into_inner().unwrap()
     };
     assert_eq!(ask(), expected);
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
-    assert_eq!(ask(), expected);
     assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(ask(), expected);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
 }
 
 #[test]

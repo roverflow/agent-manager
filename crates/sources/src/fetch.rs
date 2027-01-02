@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use am_library::{GitSource, Manifest, Source};
 use am_storage::staging_dir;
@@ -29,7 +31,7 @@ pub struct Fetched {
     /// Skills that were found but cannot be used, because a link in them leads out.
     pub refused: Vec<Refused>,
     remote: Option<(String, Option<String>)>,
-    _checkout: Option<Checkout>,
+    _checkout: Option<Arc<Checkout>>,
 }
 
 /// One skill folder.
@@ -109,7 +111,7 @@ impl Fetcher {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let fetched = match origin {
+        match origin {
             Origin::Folder(root) => {
                 let name = root
                     .file_name()
@@ -123,13 +125,23 @@ impl Fetcher {
                     remote: None,
                     _checkout: None,
                 }
+                .screen()
             }
-            Origin::Git(remote) => self.fetch_git(remote, cancel)?,
-        };
-        fetched.screen()
+            Origin::Git(remote) => {
+                let mut fetched = self.fetch_git(remote, &[remote.skill.as_deref()], cancel)?;
+                fetched.pop().unwrap_or(Err(Error::NoSkills))
+            }
+        }
     }
 
-    fn fetch_git(&self, remote: &Remote, cancel: &Cancel) -> Result<Fetched> {
+    /// Fetches several skills from the place `remote` names, or all of them for `None`, with one
+    /// result for each. The repository is asked once for them all. `remote.skill` is not read.
+    pub(crate) fn fetch_git(
+        &self,
+        remote: &Remote,
+        wanted: &[Option<&str>],
+        cancel: &Cancel,
+    ) -> Result<Vec<Result<Fetched>>> {
         let repo = Repo::open(&self.git, &self.cache_dir, &remote.url, cancel)?;
         let (branch, commit, scope) = match &remote.within {
             Within::Ref { branch, subpath } => {
@@ -148,38 +160,74 @@ impl Fetcher {
             }
         };
         let files = repo.files(&commit, &scope, cancel)?;
-        let mut dirs = skill_dirs(files.iter().map(String::as_str));
-        let mut by_manifest = None;
-        if let Some(name) = &remote.skill {
-            match pick(&dirs, name) {
-                Some(dir) => dirs = vec![dir.clone()],
-                None => by_manifest = Some(name),
-            }
+        let all = skill_dirs(files.iter().map(String::as_str));
+        let wanted: Vec<Wanted> = wanted
+            .iter()
+            .map(|name| Wanted::new(&all, *name, &scope))
+            .collect();
+        let in_repo: BTreeSet<&String> = wanted.iter().flat_map(|one| &one.dirs).collect();
+        let in_repo: Vec<String> = in_repo.into_iter().cloned().collect();
+        if in_repo.is_empty() {
+            return Ok(wanted.iter().map(|one| Err(one.missing())).collect());
         }
-        if dirs.is_empty() {
-            return Err(remote.skill.clone().map_or(Error::NoSkills, Error::NoSkill));
-        }
-        let in_repo: Vec<String> = dirs.iter().map(|dir| child(&scope, dir)).collect();
-        let checkout = Checkout::new(&self.cache_dir)?;
+        let checkout = Arc::new(Checkout::new(&self.cache_dir)?);
         let tree = checkout.tree();
         repo.check_out(&commit, &in_repo, &tree, cancel)?;
         drop(repo);
 
-        let mut skills = found(&tree, &in_repo, &repo_name(&remote.url))?;
-        if let Some(name) = by_manifest {
-            let best = skills
-                .iter()
-                .filter(|skill| skill.manifest.name.as_deref() == Some(name.as_str()))
-                .min_by_key(|skill| (skill.subpath.split('/').count(), &skill.subpath));
-            skills = vec![best.cloned().ok_or_else(|| Error::NoSkill(name.clone()))?];
+        let top_name = repo_name(&remote.url);
+        let each = wanted.iter().map(|one| {
+            Fetched {
+                revision: Some(commit.clone()),
+                skills: one.found(&tree, &top_name)?,
+                refused: Vec::new(),
+                remote: Some((remote.url.clone(), branch.clone())),
+                _checkout: Some(Arc::clone(&checkout)),
+            }
+            .screen()
+        });
+        Ok(each.collect())
+    }
+}
+
+/// What one origin asks of a repository.
+struct Wanted<'a> {
+    name: Option<&'a str>,
+    /// The folders to look in, from the top of the repository.
+    dirs: Vec<String>,
+    /// Whether no folder has the name, so that a manifest has to.
+    by_manifest: bool,
+}
+
+impl<'a> Wanted<'a> {
+    fn new(all: &[String], name: Option<&'a str>, scope: &str) -> Self {
+        let picked = name.and_then(|name| pick(all, name));
+        let dirs = picked.map_or(all, std::slice::from_ref);
+        Self {
+            name,
+            dirs: dirs.iter().map(|dir| child(scope, dir)).collect(),
+            by_manifest: name.is_some() && picked.is_none(),
         }
-        Ok(Fetched {
-            revision: Some(commit),
-            skills,
-            refused: Vec::new(),
-            remote: Some((remote.url.clone(), branch)),
-            _checkout: Some(checkout),
-        })
+    }
+
+    fn missing(&self) -> Error {
+        self.name
+            .map_or(Error::NoSkills, |name| Error::NoSkill(name.to_owned()))
+    }
+
+    fn found(&self, tree: &Path, top_name: &str) -> Result<Vec<Found>> {
+        if self.dirs.is_empty() {
+            return Err(self.missing());
+        }
+        let skills = found(tree, &self.dirs, top_name)?;
+        if !self.by_manifest {
+            return Ok(skills);
+        }
+        let best = skills
+            .into_iter()
+            .filter(|skill| skill.manifest.name.as_deref() == self.name)
+            .min_by_key(|skill| (skill.subpath.split('/').count(), skill.subpath.clone()));
+        Ok(vec![best.ok_or_else(|| self.missing())?])
     }
 }
 

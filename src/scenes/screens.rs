@@ -62,6 +62,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
             key: AgentKey("claude_code".into()),
             name: "Claude Code".into(),
             icon: AgentKey("claude_code".into()),
+            badge: None,
             active: true,
             enabled: true,
             file: Ok(prompt_file_state(
@@ -80,6 +81,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
             key: AgentKey("codex".into()),
             name: "Codex".into(),
             icon: AgentKey("codex".into()),
+            badge: None,
             active: true,
             enabled: true,
             file: Ok(FileState {
@@ -101,6 +103,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
             key: AgentKey("cursor".into()),
             name: "Cursor".into(),
             icon: AgentKey("cursor".into()),
+            badge: None,
             active: true,
             enabled: true,
             file: Ok(prompt_file_state(
@@ -119,6 +122,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
             key: AgentKey("gemini_cli".into()),
             name: "Gemini CLI".into(),
             icon: AgentKey("gemini_cli".into()),
+            badge: None,
             active: true,
             enabled: false,
             file: Ok(prompt_file_state(
@@ -134,6 +138,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
             key: AgentKey("warp".into()),
             name: "Warp".into(),
             icon: AgentKey("warp".into()),
+            badge: None,
             active: true,
             enabled: false,
             file: Err(NoPrompt::InSettings),
@@ -142,6 +147,7 @@ pub(super) fn prompt_everyday(state: &mut State) {
             key: AgentKey("windsurf".into()),
             name: "Windsurf".into(),
             icon: AgentKey("windsurf".into()),
+            badge: None,
             active: false,
             enabled: false,
             file: Ok(prompt_file_state(
@@ -149,6 +155,25 @@ pub(super) fn prompt_everyday(state: &mut State) {
                 PromptStatus::NotSynced,
                 Disk::Missing,
                 None,
+                None,
+                None,
+            )),
+        },
+        PromptAgent {
+            key: AgentKey("t3:antigravity".into()),
+            name: "Antigravity (T3 Code)".into(),
+            icon: AgentKey("antigravity".into()),
+            badge: Some(AgentKey("t3".into())),
+            active: true,
+            enabled: true,
+            file: Ok(prompt_file_state(
+                "/home/sam/.t3/userdata/providers/antigravity/ac0a3dfd/AGENTS.md",
+                PromptStatus::Synced,
+                Disk::Text {
+                    digest: Digest::of(codex_rendered.as_bytes()),
+                    text: codex_rendered,
+                },
+                Some(now),
                 None,
                 None,
             )),
@@ -188,6 +213,7 @@ pub(super) fn prompt_first_run(state: &mut State) {
             key: AgentKey("claude_code".into()),
             name: "Claude Code".into(),
             icon: AgentKey("claude_code".into()),
+            badge: None,
             active: true,
             enabled: false,
             file: Ok(prompt_file_state(
@@ -206,6 +232,7 @@ pub(super) fn prompt_first_run(state: &mut State) {
             key: AgentKey("codex".into()),
             name: "Codex".into(),
             icon: AgentKey("codex".into()),
+            badge: None,
             active: true,
             enabled: false,
             file: Ok(prompt_file_state(
@@ -362,6 +389,7 @@ pub(super) fn settings_scene(state: &mut State, tab: SettingsTab) {
             enabled,
             custom,
             icon: AgentKey(key.into()),
+            badge: None,
             skills_dir: dir.into(),
             project_skills_dir: None,
             also_reads: Vec::new(),
@@ -425,6 +453,21 @@ pub(super) fn settings_scene(state: &mut State, tab: SettingsTab) {
             true,
             false,
         ),
+        Agent {
+            key: AgentKey("t3:antigravity".into()),
+            name: "Antigravity (T3 Code)".into(),
+            category: Category::Coding,
+            installed: true,
+            enabled: true,
+            custom: false,
+            icon: AgentKey("antigravity".into()),
+            badge: Some(AgentKey("t3".into())),
+            skills_dir: "/home/sam/.gemini/config/skills".into(),
+            project_skills_dir: Some(".agents/skills".into()),
+            also_reads: Vec::new(),
+            nested: false,
+            prompt: Err(NoPrompt::Undocumented),
+        },
     ];
     let trash = vec![
         Trashed {
@@ -492,24 +535,28 @@ fn sample_project_detail(path: PathBuf, exists: bool) -> ProjectDetail {
             key: claude.clone(),
             name: "Claude Code".into(),
             icon: claude.clone(),
+            badge: None,
             skills_dir: Some(".claude/skills".into()),
         },
         ProjectAgent {
             key: codex.clone(),
             name: "Codex".into(),
             icon: codex.clone(),
+            badge: None,
             skills_dir: Some(".codex/skills".into()),
         },
         ProjectAgent {
             key: cursor.clone(),
             name: "Cursor".into(),
             icon: cursor.clone(),
+            badge: None,
             skills_dir: Some(".cursor/skills".into()),
         },
         ProjectAgent {
             key: gemini.clone(),
             name: "Gemini CLI".into(),
             icon: gemini.clone(),
+            badge: None,
             skills_dir: Some(".gemini/skills".into()),
         },
     ];
@@ -622,6 +669,7 @@ fn sample_project_detail(path: PathBuf, exists: bool) -> ProjectDetail {
             key: claude.clone(),
             name: "Claude Code".into(),
             icon: claude,
+            badge: None,
             layers: AgentLayers {
                 agent: AgentKey("claude_code".into()),
                 global: Some(Layer {
@@ -676,6 +724,7 @@ fn sample_project_detail(path: PathBuf, exists: bool) -> ProjectDetail {
             key: codex.clone(),
             name: "Codex".into(),
             icon: codex,
+            badge: None,
             layers: AgentLayers {
                 agent: AgentKey("codex".into()),
                 global: Some(Layer {
@@ -730,6 +779,7 @@ pub(super) fn agent_everyday(state: &mut State) {
         key: codex.clone(),
         name: "Codex".into(),
         icon: codex.clone(),
+        badge: None,
         home: "/home/sam".into(),
         skills_dir: "/home/sam/.codex/skills".into(),
         project_skills_dir: Some(".codex/skills".into()),
@@ -815,6 +865,7 @@ pub(super) fn agent_problem(state: &mut State) {
         key: codex.clone(),
         name: "Codex".into(),
         icon: codex.clone(),
+        badge: None,
         home: "/home/sam".into(),
         skills_dir: "/home/sam/.codex/skills".into(),
         project_skills_dir: Some(".codex/skills".into()),

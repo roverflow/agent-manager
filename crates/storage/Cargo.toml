@@ -12,6 +12,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+am-junction = { workspace = true }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 

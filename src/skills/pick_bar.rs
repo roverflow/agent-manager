@@ -6,6 +6,7 @@ use rune::{El, ScrollSpec, Tx, col, row, spacer, text};
 
 use crate::add::SIDES;
 use crate::controls::{Tick, checkbox, text_button};
+use crate::skills::row::with_sharers;
 use crate::skills::{Held, accent_update_button, remove_button};
 use crate::state::State;
 use crate::status::several;
@@ -100,9 +101,10 @@ fn agent_box(state: &State, agent: &AgentOverview, picks: &[SkillName], look: &L
         _ => Tick::Some,
     };
     let fixed = held.iter().all(|held| matches!(held, Held::Through(_)));
+    let all = with_sharers(agent, state.overview());
     let help = match tick {
-        Tick::Off => format!("Give them to {}", agent.name),
-        Tick::On => format!("Take them from {}", agent.name),
+        Tick::Off => format!("Give them to {all}"),
+        Tick::On => format!("Take them from {all}"),
         Tick::Some => format!(
             "{} has {having} of these {}. Give it the rest.",
             agent.name,
@@ -127,7 +129,12 @@ fn agent_box(state: &State, agent: &AgentOverview, picks: &[SkillName], look: &L
     .child(
         state
             .logos
-            .view(&agent.icon.0, &agent.name, look)
+            .view(
+                &agent.icon.0,
+                agent.badge.as_ref().map(|b| b.0.as_str()),
+                &agent.name,
+                look,
+            )
             .a11y_hidden(),
     )
     .child(

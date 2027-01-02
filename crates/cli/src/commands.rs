@@ -97,6 +97,7 @@ fn agents(app: &App) -> Result<Value, Error> {
                 "name": agent.name,
                 "installed": agent.installed,
                 "enabled": agent.enabled,
+                "badge": agent.badge,
                 "skills_dir": agent.skills_dir,
                 "prompt": agent.prompt.as_ref().ok().map(|prompt| &prompt.path),
             })

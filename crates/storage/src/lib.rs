@@ -17,7 +17,7 @@ mod tree;
 
 pub use document::Document;
 pub use error::{Error, Result};
-pub use parallel::par_map;
+pub use parallel::{par_map, par_map_large};
 pub use place::{Occupant, link, occupant, place, remove_link, stage, staging_dir, write_atomic};
 pub use time::Timestamp;
 pub use trash::{Trash, TrashId, Trashed};

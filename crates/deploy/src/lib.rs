@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod apply;
+mod digests;
 mod places;
 mod plan;
 mod survey;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use am_library::{Library, SkillName};
 use am_storage::{Digest, Document, Trash, Tree};
+use digests::Digests;
 use serde::{Deserialize, Serialize};
 
 pub use apply::{Item, Report, Withdrawn};
@@ -28,6 +30,7 @@ pub struct Deployer {
     skills: PathBuf,
     ledger: Document<Ledger>,
     trash: Trash,
+    digests: Digests,
 }
 
 type Ledger = BTreeMap<PathBuf, Record>;
@@ -50,6 +53,7 @@ impl Deployer {
             skills: places::resolve(&library.skills_dir())?,
             ledger: Document::open(library.device_dir().join("copies.json"))?,
             trash: library.trash(),
+            digests: Digests::default(),
         })
     }
 }

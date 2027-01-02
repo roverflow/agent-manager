@@ -79,6 +79,7 @@ static ART: &[(&str, Art)] = &[
     png!("qwen_code"),
     png!("replit"),
     svg!("roo_code"),
+    svg!("t3"),
     svg!("trae"),
     svg!("trae_cn"),
     svg!("warp"),
@@ -109,8 +110,37 @@ impl Default for Logos {
 }
 
 impl Logos {
-    /// The logo of an agent, or its initials when it has none.
-    pub(crate) fn view(&self, key: &str, name: &str, look: &Look) -> El {
+    /// The logo of an agent, or its initials when it has none. An agent with a `badge` shows the
+    /// logo of the agent it belongs to in the bottom-right corner.
+    pub(crate) fn view(&self, key: &str, badge: Option<&str>, name: &str, look: &Look) -> El {
+        let Some(badge_key) = badge else {
+            return self.base(key, name, look);
+        };
+        let size = look.px(16.0);
+        let pill = look.px(10.0);
+        let glyph = look.px(7.0);
+        let offset = size - pill + look.px(2.0);
+        let mark = match ART.iter().find(|(known, _)| *known == badge_key) {
+            Some((_, Art::Svg(art))) => icon(art, glyph).color(look.on_button),
+            _ => text(initials(badge_key))
+                .font(look.font(6.0, 700.0))
+                .color(look.on_button),
+        };
+        el().size(size, size)
+            .shrink_by(0.0)
+            .child(self.base(key, name, look))
+            .child(
+                el().absolute(offset, offset)
+                    .size(pill, pill)
+                    .radius(look.px(3.0))
+                    .fill(look.ink)
+                    .border(1.0, look.card)
+                    .center()
+                    .child(mark),
+            )
+    }
+
+    fn base(&self, key: &str, name: &str, look: &Look) -> El {
         let size = look.px(16.0);
         let key = match key {
             "workbuddy_overseas" => "workbuddy",

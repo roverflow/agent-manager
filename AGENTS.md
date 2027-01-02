@@ -14,6 +14,7 @@ It is a desktop app written from scratch in Rust, with the UI built on [Rune](ht
   - `backup`: git history and sync between machines.
   - `agents`: what is known about each agent, as data.
   - `storage`: documents, the trash, links and copies. All writes go through it.
+  - `junction`: links to folders on Windows, for users who may not make symbolic ones. The only `unsafe` code.
 - `crates/cli` is `am`, the same features for scripts.
 - Rune is pre-release, so don't write its API from memory. Read the source at the `rev` pinned in `Cargo.toml`, starting with `crates/rune/README.md` and `examples/`.
 

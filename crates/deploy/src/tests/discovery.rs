@@ -173,3 +173,37 @@ fn a_batch_cannot_turn_another_agents_folder_into_a_link() {
     assert!(home.deploy.apply(proposed).is_err());
     assert_eq!(occupant(&home.target()).unwrap(), Occupant::Absent);
 }
+
+#[test]
+fn an_edit_shows_in_a_copy_that_was_read_before() {
+    let home = Home::new();
+    let request = request(Want::Present, How::Copy);
+    home.deploy.apply(home.plan(&request)).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let file = home.target().join("SKILL.md");
+    let age = |file: &Path| {
+        let file = fs::File::options().write(true).open(file).unwrap();
+        file.set_modified(old).unwrap();
+    };
+    let source = home.library.skill_dir(&name("pdf")).join("SKILL.md");
+    age(&file);
+    age(&source);
+    let seen = |edited, outdated| {
+        let skill = name("pdf");
+        let expected = State::Copied {
+            skill,
+            edited,
+            outdated,
+        };
+        assert_eq!(
+            home.survey().folders()[0].get(Path::new("pdf")),
+            Some(&expected)
+        );
+    };
+    seen(false, false);
+    seen(false, false);
+    fs::write(&file, "Original").unwrap();
+    seen(true, false);
+    fs::write(&source, "Original").unwrap();
+    seen(true, true);
+}

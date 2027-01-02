@@ -68,15 +68,15 @@ jobs:
       matrix:
         include:
           # The oldest Ubuntu runner: its glibc is the oldest the packages run on.
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
-    name: package (${{ matrix.target }})
+          - { name: x86_64-unknown-linux-gnu, os: ubuntu-22.04, targets: x86_64-unknown-linux-gnu }
+          # Both macOS targets share one runner so a release only needs a single macOS arm64 host.
+          - { name: apple-darwin, os: macos-latest, targets: aarch64-apple-darwin x86_64-apple-darwin }
+          - { name: x86_64-pc-windows-msvc, os: windows-latest, targets: x86_64-pc-windows-msvc }
+    name: package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     # Apple's notary service can leave a submission waiting for hours. A person approves each of
     # the two SignPath requests, so signing for Windows gets the longest a job can have.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && needs.version.outputs.sign-windows == 'true' && 360 || 60 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && needs.version.outputs.sign-windows == 'true' && 360 || 90 }}
     env:
       SIGN_WINDOWS: ${{ matrix.os == 'windows-latest' && needs.version.outputs.sign-windows == 'true' }}
     defaults:
@@ -87,7 +87,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the toolchain in rust-toolchain.toml
-        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+        run: rustup toolchain install && rustup target add ${{ matrix.targets }}
 
       - name: Write the notarization key to a file
         if: runner.os == 'macOS'
@@ -101,12 +101,12 @@ jobs:
 
       - name: Package
         if: runner.os != 'macOS' && env.SIGN_WINDOWS != 'true'
-        run: cargo xtask package --target ${{ matrix.target }}
+        run: cargo xtask package --target ${{ matrix.targets }}
 
       - name: Build the Windows programs
         if: env.SIGN_WINDOWS == 'true'
         run: |
-          cargo xtask package --stage build --target ${{ matrix.target }}
+          cargo xtask package --stage build --target ${{ matrix.targets }}
           echo "VERSION=${GITHUB_REF_NAME#v}" >>"$GITHUB_ENV"
       - name: Upload the programs to sign
         if: env.SIGN_WINDOWS == 'true'
@@ -133,7 +133,7 @@ jobs:
         shell: pwsh
         run: |
           packaging/signpath/check-signed.ps1 target/package-binaries/agent-manager.exe, target/package-binaries/am.exe
-          cargo xtask package --stage pack --target ${{ matrix.target }}
+          cargo xtask package --stage pack --target ${{ matrix.targets }}
       - name: Upload the installer to sign
         if: env.SIGN_WINDOWS == 'true'
         id: unsigned-installer
@@ -168,7 +168,13 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        run: cargo xtask package --target ${{ matrix.target }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/macos-packages"
+          for target in ${{ matrix.targets }}; do
+            cargo xtask package --target "$target"
+            mv target/package/*.dmg "$RUNNER_TEMP/macos-packages/"
+          done
+          mv "$RUNNER_TEMP/macos-packages"/*.dmg target/package/
 
       - name: Try the Linux packages
         if: runner.os == 'Linux'
@@ -180,24 +186,34 @@ jobs:
           ln -s "$PWD"/target/package/*.AppImage "$RUNNER_TEMP/am"
           APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/am" --help
 
-      - name: Try the macOS package
+      - name: Try the macOS packages
         if: runner.os == 'macOS'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
-          hdiutil attach target/package/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse -readonly
-          app="$RUNNER_TEMP/dmg/Agent Manager.app"
-          plutil -lint "$app/Contents/Info.plist"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          if [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_API_KEY" ]; then
-            xcrun stapler validate "$app"
-            spctl --assess --type execute --verbose=4 "$app"
-          fi
-          lipo -archs "$app/Contents/MacOS/am"
-          if [ "${{ matrix.target }}" = aarch64-apple-darwin ]; then
-            "$app/Contents/MacOS/am" --help
-          fi
+          for target in ${{ matrix.targets }}; do
+            arch="${target%%-*}"
+            dmgs=(target/package/*-macos-"${arch}".dmg)
+            if [ "${#dmgs[@]}" -ne 1 ] || [ ! -f "${dmgs[0]}" ]; then
+              echo "::error::Expected one dmg for $target, found: ${dmgs[*]}"
+              exit 1
+            fi
+            mount="$RUNNER_TEMP/dmg-${target}"
+            hdiutil attach "${dmgs[0]}" -mountpoint "$mount" -nobrowse -readonly
+            app="$mount/Agent Manager.app"
+            plutil -lint "$app/Contents/Info.plist"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            if [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_API_KEY" ]; then
+              xcrun stapler validate "$app"
+              spctl --assess --type execute --verbose=4 "$app"
+            fi
+            lipo -archs "$app/Contents/MacOS/am"
+            if [ "$target" = aarch64-apple-darwin ]; then
+              "$app/Contents/MacOS/am" --help
+            fi
+            hdiutil detach "$mount"
+          done
 
       - name: Try the Windows installer
         if: runner.os == 'Windows'
@@ -218,7 +234,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: agent-manager-${{ matrix.target }}
+          name: agent-manager-${{ matrix.name }}
           path: target/package/*
           if-no-files-found: error
 

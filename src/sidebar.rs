@@ -9,8 +9,9 @@ use rune::{
 
 use crate::controls::{icon_button, pressable};
 use crate::icons;
+use crate::outcome::Outcome;
 use crate::skills::Dragged;
-use crate::state::{Content, Page, State};
+use crate::state::{Page, State};
 use crate::status::{self, Status, Tone};
 use crate::theme::Look;
 
@@ -447,7 +448,12 @@ fn agents(state: &State, overview: &Overview, look: &Look) -> Vec<(El, Option<St
         let status = status::skills(&agent.name, &agent.skills);
         let row = Row {
             key: &format!("agent-{}", agent.key.0),
-            icon: state.logos.view(&agent.icon.0, &agent.name, look),
+            icon: state.logos.view(
+                &agent.icon.0,
+                agent.badge.as_ref().map(|b| b.0.as_str()),
+                &agent.name,
+                look,
+            ),
             name: &agent.name,
             ink: look.ink,
             status: status.as_ref(),
@@ -558,7 +564,7 @@ fn add_projects(look: &Look) -> El {
             |state: &mut State, chosen, _: &mut Tx| match chosen {
                 Ok(Some(folders)) => state.add_projects(folders),
                 Ok(None) => {}
-                Err(error) => state.content = Content::Failed(error.to_string()),
+                Err(error) => state.outcome = Some(Outcome::failed(&error)),
             },
         );
     })

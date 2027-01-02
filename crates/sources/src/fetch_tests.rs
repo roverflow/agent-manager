@@ -310,3 +310,37 @@ fn several_origins_keep_their_order_and_fail_on_their_own() {
         }
     }
 }
+
+#[test]
+fn skills_of_one_repository_are_fetched_together() {
+    let server = Server::new();
+    let titled = "---\nname: Title\ndescription: d\n---\n";
+    server.write(&[
+        ("skills/pdf/SKILL.md", &skill("pdf")),
+        ("skills/docx/SKILL.md", &skill("docx")),
+        ("skills/other/SKILL.md", titled),
+    ]);
+    server.commit();
+    let traced = Traced::new();
+    let wanted = ["pdf", "missing", "docx", "Title"];
+    let origins = wanted.map(|name| server.origin(top(), Some(name)));
+    let fetched = traced.fetcher.fetch_all(&origins, &Cancel::new());
+    if cfg!(unix) {
+        assert_eq!(traced.requests(), 2, "folders, files");
+    }
+    let names: Vec<Result<&str, String>> = fetched
+        .iter()
+        .map(|one| match one {
+            Ok(one) => {
+                assert_eq!(one.skills.len(), 1);
+                Ok(one.skills[0].name.as_str())
+            }
+            Err(error) => Err(error.to_string()),
+        })
+        .collect();
+    let missing = Err(Error::NoSkill("missing".into()).to_string());
+    assert_eq!(names, [Ok("pdf"), missing, Ok("docx"), Ok("other")]);
+
+    let kept = fetched.into_iter().next().unwrap().unwrap();
+    assert!(kept.skills[0].dir.join("SKILL.md").exists());
+}

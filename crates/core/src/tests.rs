@@ -19,6 +19,8 @@ mod history;
 mod overview;
 #[path = "share_tests.rs"]
 mod share;
+#[path = "timings_tests.rs"]
+mod timings;
 
 struct Home {
     dir: TempDir,
@@ -42,7 +44,7 @@ impl Home {
             home: self.path(""),
             ..Environment::default()
         };
-        App::open(&self.path(".agent-manager"), env).unwrap()
+        App::open(&self.dir.path().join(".agent-manager"), env).unwrap()
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -328,12 +330,14 @@ fn updating_replaces_changed_skills_and_unedited_copies_only() {
             Err(Error::Library(LibraryError::Exists(_)))
         ));
     }
+    let url = home.dir.path().join("repo").display().to_string();
+    let url = format!("file:///{}", url.replace('\\', "/").trim_start_matches('/'));
     app.library()
         .edit(|catalog| {
             for (name, record) in &mut catalog.skills {
                 record.note = "kept".into();
                 record.source = Source::Git(GitSource {
-                    url: format!("file://{}", repo.display()),
+                    url: url.clone(),
                     subpath: name.as_str().into(),
                     branch: None,
                     revision: first.clone(),
@@ -364,4 +368,93 @@ fn updating_replaces_changed_skills_and_unedited_copies_only() {
         };
         assert_eq!(source.revision, second);
     }
+}
+
+/// What T3 Code's Antigravity profile reads is up to its `skills.json`. `path` is in it.
+fn with_t3_antigravity(path: &str) -> Home {
+    let home = Home::new();
+    fs::create_dir_all(home.path(".gemini/config/skills")).unwrap();
+    fs::create_dir_all(home.path(".gemini/antigravity-cli")).unwrap();
+    home.write(
+        ".t3/userdata/settings.json",
+        r#"{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true}}}"#,
+    );
+    let entries = format!(r#"{{"entries":[{{"path":{:?}}}]}}"#, home.path(path));
+    home.write(
+        ".t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/config/skills.json",
+        &entries,
+    );
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        home.path(".gemini/config/skills"),
+        home.path(".t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/config/skills"),
+    )
+    .unwrap();
+    home
+}
+
+fn who_has(app: &App, skill: &str) -> Vec<String> {
+    let overview = app.overview().unwrap();
+    let skills = overview.skills.iter();
+    let agents = skills.filter(|one| one.name == name(skill));
+    let keys = agents.flat_map(|one| one.agents.keys());
+    keys.map(|key| key.0.to_string())
+        .filter(|key| key.contains("antigravity"))
+        .collect()
+}
+
+#[test]
+fn antigravity_and_its_t3_profile_are_given_skills_apart() {
+    let home = with_t3_antigravity(".agents/skills");
+    let app = home.app();
+    add(&app, &home, "pdf");
+    let (native, t3) = (key("antigravity"), key("t3:antigravity"));
+
+    app.give(&[name("pdf")], std::slice::from_ref(&native))
+        .unwrap();
+    assert_eq!(who_has(&app, "pdf"), ["antigravity"]);
+    app.give(&[name("pdf")], std::slice::from_ref(&t3)).unwrap();
+    assert_eq!(who_has(&app, "pdf"), ["antigravity", "t3:antigravity"]);
+    app.take(&[name("pdf")], std::slice::from_ref(&native))
+        .unwrap();
+    assert_eq!(who_has(&app, "pdf"), ["t3:antigravity"]);
+    app.take(&[name("pdf")], &[t3]).unwrap();
+    assert!(who_has(&app, "pdf").is_empty());
+}
+
+#[test]
+fn agents_that_write_to_one_folder_say_so() {
+    let home = with_t3_antigravity(".gemini/config/skills");
+    let app = home.app();
+    let overview = app.overview().unwrap();
+    let shares_with = |agent: &str| {
+        let agents = overview.agents.iter();
+        let mut found = agents.filter(|one| one.key == key(agent));
+        found.next().unwrap().shares_with.clone()
+    };
+    assert_eq!(shares_with("antigravity"), [key("t3:antigravity")]);
+    assert_eq!(shares_with("t3:antigravity"), [key("antigravity")]);
+    assert!(shares_with("cursor").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_import_that_fails_in_one_folder_can_still_be_undone_in_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.write(".claude/skills/pdf/SKILL.md", "same");
+    home.write(".cursor/skills/pdf/SKILL.md", "same");
+    let app = home.app();
+    let locked = home.path(".cursor/skills");
+    let entries = [".claude/skills/pdf", ".cursor/skills/pdf"].map(|path| home.path(path));
+    let survey = app.survey(None).unwrap();
+    let allow = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o555);
+    let adopted = app.adopt(&survey, &entries);
+    allow(0o755);
+    let adopted = adopted.unwrap();
+    assert!(entries[0].is_symlink() && !entries[1].is_symlink());
+    app.undo(adopted.action.unwrap()).unwrap();
+    assert!(!entries[0].is_symlink());
+    assert_eq!(home.read(".claude/skills/pdf/SKILL.md"), "same");
 }

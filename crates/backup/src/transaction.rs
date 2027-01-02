@@ -9,6 +9,20 @@ use serde::{Deserialize, Serialize};
 use crate::{Backup, Choice, Error, Result, Synced, merge::View};
 
 const PENDING: &str = "refs/agent-manager/pending/";
+pub(crate) const PENDING_QUERY: [&str; 3] = [
+    "for-each-ref",
+    "--format=%(refname:strip=3) %(objectname)",
+    PENDING,
+];
+pub(crate) const UNTRACKED_QUERY: [&str; 7] = [
+    "ls-files",
+    "--others",
+    "-z",
+    "--",
+    crate::CONTENT[0],
+    crate::CONTENT[1],
+    crate::CONTENT[2],
+];
 
 pub(crate) enum Action<'a> {
     Merge,
@@ -47,13 +61,11 @@ impl Backup<'_> {
     }
 
     pub(super) fn pending(&self) -> Result<BTreeMap<SkillName, String>> {
-        self.git
-            .run(&[
-                "for-each-ref",
-                "--format=%(refname:strip=3) %(objectname)",
-                PENDING,
-            ])?
-            .lines()
+        Self::parse_pending(&self.git.run(&PENDING_QUERY)?)
+    }
+
+    pub(super) fn parse_pending(refs: &str) -> Result<BTreeMap<SkillName, String>> {
+        refs.lines()
             .map(|line| {
                 let (key, id) = line.split_once(' ').ok_or(Error::InvalidOutput)?;
                 let key = key.trim_end_matches('-').replace('/', "");
@@ -73,14 +85,8 @@ impl Backup<'_> {
             .collect()
     }
 
-    pub(super) fn changes(&self, tracked: bool) -> Result<Vec<String>> {
-        let mut query = vec!["ls-files", "--others", "-z"];
-        if tracked {
-            query.push("--modified");
-        }
-        query.push("--");
-        query.extend(crate::CONTENT);
-        let changed = self.git.run(&query)?;
+    /// The paths in this output of `git ls-files -z` that belong in a backup.
+    pub(super) fn listed(&self, changed: &str) -> Result<Vec<String>> {
         let mut paths = Vec::new();
         for path in changed.split_terminator('\0') {
             let Some((name, _)) = path
@@ -119,11 +125,11 @@ impl Backup<'_> {
     }
 
     fn stage(&self) -> Result<String> {
-        let paths = self.changes(true)?;
-        for group in paths.chunks(128) {
-            let mut args = vec!["update-index", "--add", "--remove", "--"];
-            args.extend(group.iter().map(String::as_str));
-            self.git.run(&args)?;
+        let mut query = vec!["ls-files", "--others", "--modified", "-z", "--"];
+        query.extend(crate::CONTENT);
+        let paths = self.listed(&self.git.run(&query)?)?;
+        if !paths.is_empty() {
+            self.git.update_index(&paths)?;
         }
         self.git.run(&["write-tree"])
     }
