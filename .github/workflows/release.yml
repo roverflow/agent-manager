@@ -255,7 +255,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: checksums
+    needs: [version, checksums]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -272,7 +272,19 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          # When this is true, the package job has failed unless Windows trusts the signatures.
+          WINDOWS_SIGNED: ${{ needs.version.outputs.sign-windows == 'true' }}
         run: |
-          flags=(--verify-tag --generate-notes --title "Agent Manager $GITHUB_REF_NAME")
+          policy="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/code-signing.md"
+          if [ "$WINDOWS_SIGNED" = true ]; then
+            signed='The Windows programs and installer in this release are signed.'
+          else
+            signed='The Windows downloads in this release are not signed.'
+          fi
+          notes="## Code signing
+
+          Free code signing provided by SignPath.io, certificate by SignPath Foundation. See the [code signing policy]($policy). $signed"
+          # The generated notes come after these.
+          flags=(--verify-tag --generate-notes --notes "$notes" --title "Agent Manager $GITHUB_REF_NAME")
           if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" "${flags[@]}"

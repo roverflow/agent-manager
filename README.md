@@ -93,7 +93,9 @@ cargo run --release
 
 Agent Manager is a native desktop app written in Rust with [Rune](https://github.com/anomalyco/rune), with light and dark themes. See [docs/development.md](docs/development.md) for building, testing, and packaging details.
 
-[Code signing policy](docs/code-signing.md)
+## Code signing
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). Windows downloads are not signed yet. See the [Code signing policy](docs/code-signing.md).
 
 ## Credits
 
