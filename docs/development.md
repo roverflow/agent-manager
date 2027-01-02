@@ -50,4 +50,13 @@ Without these repository secrets the app is signed ad hoc, and macOS warns peopl
 - `APPLE_SIGNING_IDENTITY`: its name, such as `Developer ID Application: Name (TEAMID)`.
 - `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_KEY_BASE64`: the App Store Connect key that notarizes the app, as its ID, its issuer and the base64 `.p8`.
 
-The Windows packages are not signed.
+## Sign for Windows
+
+[SignPath](https://docs.signpath.io) signs the programs before they are packed, and then the installer. The uninstaller is not signed. Without any of these settings nothing is:
+
+- `SIGNPATH_API_TOKEN`: a repository secret, the token of a SignPath user who may submit requests.
+- `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG`: repository variables.
+
+Make `packaging/signpath/artifact-configuration.xml` the default artifact configuration of the SignPath project. After the first signed release, remove the line that says Windows downloads are not signed yet from [code-signing.md](code-signing.md) and the README.
+
+Only a pushed tag is signed, and it fails if some of the settings are missing. A run started by hand never asks for a signature. Each release makes two requests, one after the other, and an approver has two and a half hours to approve each in SignPath. The release notes say whether the Windows downloads are signed.
