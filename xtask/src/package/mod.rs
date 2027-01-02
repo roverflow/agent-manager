@@ -8,7 +8,7 @@ mod tests;
 #[cfg(windows)]
 mod windows;
 
-use std::env::consts::{ARCH, EXE_SUFFIX, OS};
+use std::env::consts::{ARCH, OS};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,21 +20,11 @@ use config::Config;
 const APP: &str = "agent-manager";
 const PACKAGER: &str = "cargo-packager@0.11.8";
 
-/// How much of the packaging to do. The binaries of a separate build wait in
-/// `target/package-binaries/`, where a release signs them before they are packed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Stage {
-    All,
-    Build,
-    Pack,
-}
-
 /// Leaves the packages, and nothing else, in `target/package/`.
-pub fn run_for(stage: Stage, target: Option<&str>) -> io::Result<()> {
+pub fn run_for(target: Option<&str>) -> io::Result<()> {
     let root = root()?;
     let mut build = root.join("target");
     build.extend(target);
-    let staged = root.join("target/package-binaries");
     let work = root.join("target/package-work");
     let out = root.join("target/package");
     for dir in [&work, &out] {
@@ -51,21 +41,13 @@ pub fn run_for(stage: Stage, target: Option<&str>) -> io::Result<()> {
     )?;
     let config = Config::from_metadata(&metadata)?;
     let job = Job {
-        bin: match stage {
-            Stage::All | Stage::Build => build.join("release"),
-            Stage::Pack => staged.clone(),
-        },
+        bin: build.join("release"),
         name: format!("{APP}-{}-{OS}-{}", config.version(), arch(target)),
         root,
         work,
         out,
     };
-    if stage != Stage::Pack {
-        job.build(target, &config)?;
-    }
-    if stage == Stage::Build {
-        return job.stage(&staged);
-    }
+    job.build(target, &config)?;
     let made = job.pack(target, config)?;
     let extension = made
         .extension()
@@ -90,7 +72,7 @@ fn arch(target: Option<&str>) -> &str {
 /// One run: what it packs and where the results go.
 struct Job {
     root: PathBuf,
-    /// Where the release binaries are.
+    /// Where cargo leaves the release binaries.
     bin: PathBuf,
     work: PathBuf,
     out: PathBuf,
@@ -121,19 +103,6 @@ impl Job {
             cargo.env("MACOSX_DEPLOYMENT_TARGET", config.oldest_macos()?);
         }
         run(&mut cargo)
-    }
-
-    /// Copies what cargo built, and nothing else, to `staged`.
-    fn stage(&self, staged: &Path) -> io::Result<()> {
-        if staged.exists() {
-            fs::remove_dir_all(staged)?;
-        }
-        fs::create_dir_all(staged)?;
-        for name in [APP, "am"] {
-            let file = format!("{name}{EXE_SUFFIX}");
-            fs::copy(self.bin.join(&file), staged.join(&file))?;
-        }
-        Ok(())
     }
 
     /// Makes the system's own package with cargo-packager, and returns the file.

@@ -46,7 +46,6 @@ dependencies = [
  "am-core",
  "serde_json",
  "thiserror",
- "winresource",
 ]
 
 [[package]]
